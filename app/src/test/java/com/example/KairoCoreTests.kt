@@ -1,7 +1,14 @@
 package com.example
 
+import com.example.core.model.AnimationBlueprintPayload
+import com.example.core.model.AudioMixConfig
+import com.example.core.model.ClipTransform
+import com.example.core.model.EffectNode
+import com.example.core.model.EffectType
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
+import com.example.core.model.SpeedRampPoint
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
 import com.example.core.timeline.TimelineEngine
@@ -9,6 +16,9 @@ import com.example.data.local.AuditLogDao
 import com.example.data.local.AuditLogEntity
 import com.example.data.local.InstalledPluginEntity
 import com.example.data.local.PluginDao
+import com.example.media.AudioAnalysisHelper
+import com.example.media.SfxPreset
+import com.example.media.SfxSynthesizer
 import com.example.plugins.PluginSandboxEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,5 +127,127 @@ class KairoCoreTests {
         engine.setEmergencyKillSwitch(true)
         assertTrue(pluginDao.getAll().first().emergencyKilled)
         assertFalse(pluginDao.getAll().first().enabled)
+    }
+
+    @Test
+    fun `timeline engine copy paste keyframes, detach audio, bulk fx, and speed ramp`() {
+        var doc = TimelineProjectDocument(title = "Pro Ops")
+        doc = TimelineEngine.addClip(doc, "track_v1", "V1", "file:///v1.mp4", TrackType.VIDEO, 3_000L, atTimeMs = 0L)
+        doc = TimelineEngine.addClip(doc, "track_v1", "V2", "file:///v2.mp4", TrackType.VIDEO, 3_000L, atTimeMs = 3_000L)
+        val c1 = doc.clips[0]
+        val c2 = doc.clips[1]
+
+        // Keyframes add, handle update, copy, paste, delete
+        doc = TimelineEngine.addKeyframe(doc, c1.id, KeyframeProperty.OPACITY, 200L, 0.8f, InterpolationMode.BEZIER)
+        val kfId = doc.clips.first { it.id == c1.id }.keyframes.first().id
+        doc = TimelineEngine.updateKeyframeHandles(doc, c1.id, kfId, 0.35f, 0.75f)
+        val updatedKf = doc.clips.first { it.id == c1.id }.keyframes.first()
+        assertEquals(0.35f, updatedKf.handleInY, 0.01f)
+
+        val copied = TimelineEngine.copyClipKeyframes(doc, c1.id)
+        assertEquals(1, copied.size)
+        doc = TimelineEngine.pasteClipKeyframes(doc, c2.id, copied)
+        assertEquals(1, doc.clips.first { it.id == c2.id }.keyframes.size)
+
+        doc = TimelineEngine.deleteKeyframe(doc, c1.id, kfId)
+        assertTrue(doc.clips.first { it.id == c1.id }.keyframes.isEmpty())
+
+        // Bulk effect apply
+        doc = TimelineEngine.applyEffectToClips(doc, setOf(c1.id, c2.id), EffectNode(type = EffectType.GLOW, intensity = 0.7f))
+        assertTrue(doc.clips.all { it.effects.any { fx -> fx.type == EffectType.GLOW } })
+
+        // Speed ramp points
+        val ramp = listOf(SpeedRampPoint(0f, 1.0f), SpeedRampPoint(0.5f, 2.5f), SpeedRampPoint(1f, 0.5f))
+        doc = TimelineEngine.updateSpeedRampPoints(doc, c1.id, ramp)
+        assertEquals(3, doc.clips.first { it.id == c1.id }.speedRamp.size)
+
+        // Detach audio from video clip -> creates audio clip & mutes video audio mix
+        doc = TimelineEngine.detachAudioFromVideoClip(doc, c1.id)
+        val detachedVideo = doc.clips.first { it.id == c1.id }
+        assertTrue(detachedVideo.audioMix.muted)
+        assertTrue(doc.clips.any { it.mediaType == TrackType.AUDIO && it.title.contains("(Audio)") })
+    }
+
+    @Test
+    fun `sfx synthesizer generates valid non-silent pcm samples for all presets`() {
+        SfxPreset.entries.forEach { preset ->
+            val samples = SfxSynthesizer.synthesizePcmSamples(preset)
+            assertTrue("Expected non-empty samples for ${preset.name}", samples.size > 10_000)
+            assertTrue("Expected audible waveform for ${preset.name}", samples.any { kotlin.math.abs(it.toInt()) > 500 })
+        }
+    }
+
+    @Test
+    fun `expansion 3_0 fx stack reorder reset paste, replace media, gaps, adjustment layer, and blueprints`() {
+        var doc = TimelineProjectDocument(title = "Expansion 3.0")
+        doc = TimelineEngine.addClip(doc, "track_v1", "A", "file:///a.mp4", TrackType.VIDEO, 4_000L, atTimeMs = 0L)
+        doc = TimelineEngine.addClip(doc, "track_v1", "B", "file:///b.mp4", TrackType.VIDEO, 2_000L, atTimeMs = 6_000L)
+        val clipAId = doc.clips[0].id
+        val clipBId = doc.clips[1].id
+
+        // Close gap -> clip B should shift to 4_000L
+        doc = TimelineEngine.closeTimelineGaps(doc)
+        assertEquals(4_000L, doc.clips.first { it.id == clipBId }.startTimeMs)
+
+        // Add two effects, reorder up/down, reset, and paste onto B
+        doc = TimelineEngine.addOrUpdateEffect(doc, clipAId, EffectNode(type = EffectType.HALATION, intensity = 0.9f))
+        doc = TimelineEngine.addOrUpdateEffect(doc, clipAId, EffectNode(type = EffectType.SCANLINES, intensity = 0.25f))
+        val fxStackA = doc.clips.first { it.id == clipAId }.effects
+        assertEquals(EffectType.HALATION, fxStackA[0].type)
+        assertEquals(EffectType.SCANLINES, fxStackA[1].type)
+
+        doc = TimelineEngine.moveEffect(doc, clipAId, fxStackA[1].id, -1)
+        val movedStack = doc.clips.first { it.id == clipAId }.effects
+        assertEquals(EffectType.SCANLINES, movedStack[0].type)
+
+        doc = TimelineEngine.resetEffect(doc, clipAId, fxStackA[0].id)
+        val resetHalation = doc.clips.first { it.id == clipAId }.effects.first { it.type == EffectType.HALATION }
+        assertEquals(EffectType.HALATION.defaultIntensity, resetHalation.intensity, 0.01f)
+
+        doc = TimelineEngine.pasteEffectStack(doc, clipBId, movedStack)
+        assertEquals(2, doc.clips.first { it.id == clipBId }.effects.size)
+
+        // Replace clip media preserves existing effects & duration
+        doc = TimelineEngine.replaceClipMedia(doc, clipAId, "A_Replaced", "file:///a_new.mp4", TrackType.VIDEO, 8_000L)
+        val replacedA = doc.clips.first { it.id == clipAId }
+        assertEquals("A_Replaced", replacedA.title)
+        assertEquals("file:///a_new.mp4", replacedA.mediaUri)
+        assertEquals(2, replacedA.effects.size)
+        assertEquals(4_000L, replacedA.durationMs)
+
+        // Adjustment layer creation
+        doc = TimelineEngine.addAdjustmentClip(doc, 1_000L, 2_500L, "Film Look Adj")
+        assertTrue(doc.clips.any { it.mediaType == TrackType.EFFECT && it.title == "Film Look Adj" })
+
+        // Animation Blueprint scaling across different clip lengths
+        val bp = AnimationBlueprintPayload(
+            name = "Zoom Punch",
+            keyframes = listOf(
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = 0L, value = 1.0f),
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = 4_000L, value = 1.4f),
+            ),
+            transform = ClipTransform(rotationDeg = 5f),
+            sourceDurationMs = 4_000L,
+        )
+        doc = TimelineEngine.applyAnimationBlueprint(doc, clipBId, bp)
+        val bpClipB = doc.clips.first { it.id == clipBId }
+        assertEquals(5f, bpClipB.transform.rotationDeg, 0.01f)
+        assertEquals(2_000L, bpClipB.keyframes.last().timeOffsetMs)
+    }
+
+    @Test
+    fun `audio analysis helper detects clipping and normalises gain safely`() {
+        val quietSamples = listOf(0.1f, 0.25f, 0.22f, 0.15f)
+        val quietEst = AudioAnalysisHelper.estimatePeakAndLufs(quietSamples, AudioMixConfig(volume = 1f, limiterEnabled = false))
+        assertFalse(quietEst.isClippingRisk)
+
+        val normGain = AudioAnalysisHelper.computeNormalizedGain(quietSamples)
+        assertEquals(2.0f, normGain, 0.01f)
+
+        val hotEst = AudioAnalysisHelper.estimatePeakAndLufs(
+            listOf(0.95f, 0.88f),
+            AudioMixConfig(volume = 1.6f, limiterEnabled = false),
+        )
+        assertTrue(hotEst.isClippingRisk)
     }
 }

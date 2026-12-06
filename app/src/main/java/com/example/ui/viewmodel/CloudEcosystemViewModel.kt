@@ -14,6 +14,7 @@ import com.example.data.remote.CloudSyncedProject
 import com.example.data.remote.CloudTeam
 import com.example.data.remote.CloudTeamSharedProject
 import com.example.data.remote.CloudTemplateListing
+import com.example.data.remote.CloudTemplateReview
 import com.example.data.remote.CloudTimelineComment
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -104,6 +105,16 @@ class CloudEcosystemViewModel(
             }.catch { err -> emit(unwrapFirestoreError(err, "post_comments")) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), CloudUiState.Success(emptyList()))
 
+    private val _selectedTemplateId = MutableStateFlow<String?>(null)
+    @kotlin.OptIn(ExperimentalCoroutinesApi::class)
+    val selectedTemplateReviews: StateFlow<CloudUiState<List<CloudTemplateReview>>> =
+        _selectedTemplateId.flatMapLatest { templateId ->
+            if (templateId.isNullOrBlank()) flowOf(CloudUiState.Success(emptyList()))
+            else repo.observeTemplateReviews(templateId).map<List<CloudTemplateReview>, CloudUiState<List<CloudTemplateReview>>> {
+                CloudUiState.Success(it)
+            }.catch { err -> emit(unwrapFirestoreError(err, "template_reviews")) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), CloudUiState.Success(emptyList()))
+
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
@@ -127,6 +138,10 @@ class CloudEcosystemViewModel(
 
     fun selectPostForComments(postId: String?) {
         _selectedPostId.value = postId
+    }
+
+    fun selectTemplateForDetails(templateId: String?) {
+        _selectedTemplateId.value = templateId
     }
 
     fun updateProfile(displayName: String, handle: String, bio: String, profilePublic: Boolean) {

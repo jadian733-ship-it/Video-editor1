@@ -10,7 +10,13 @@ import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import com.example.BuildConfig
+import com.example.core.model.ExportResolution
+import com.example.core.model.ExportSettings
+import com.example.core.model.RenderDoctorIssue
+import com.example.core.model.RenderDoctorReport
+import com.example.core.model.RenderDoctorSeverity
 import com.example.core.model.TimelineProjectDocument
+import com.example.core.model.TrackType
 import com.example.data.local.AuditLogEntity
 import com.example.data.local.MediaAssetEntity
 import org.json.JSONArray
@@ -140,6 +146,160 @@ class DeviceDiagnosticsEngine(private val context: Context) {
             heavyEffectCount = heavyEffects,
             estimatedExportSizeMb = estimatedMb,
             warnings = warnings,
+        )
+    }
+
+    fun inspectRenderDoctor(
+        doc: TimelineProjectDocument,
+        assets: List<MediaAssetEntity>,
+        settings: ExportSettings,
+        caps: DeviceCapabilitiesSnapshot,
+    ): RenderDoctorReport {
+        val issues = mutableListOf<RenderDoctorIssue>()
+        val durationSec = (doc.totalDurationMs / 1000.0).coerceAtLeast(1.0)
+        val estimatedMb = ((durationSec * settings.bitrateMbps) / 8.0).toLong().coerceAtLeast(2L)
+
+        // 1. Empty timeline
+        if (doc.clips.isEmpty()) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "empty_timeline",
+                    title = "Timeline has no clips",
+                    explanation = "There are no video, photo, title, or audio clips placed on any track.",
+                    impact = "Export cannot render an empty composition.",
+                    severity = RenderDoctorSeverity.CRITICAL,
+                    actionLabel = "Import Media",
+                    actionKey = "IMPORT_MEDIA",
+                )
+            )
+        }
+
+        // 2. Missing media files
+        val missingAssets = assets.filter { it.isMissing }
+        if (missingAssets.isNotEmpty()) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "missing_media",
+                    title = "${missingAssets.size} offline media file(s)",
+                    explanation = "Referenced URIs (${missingAssets.joinToString { it.displayName }}) could not be read from disk.",
+                    impact = "Affected clips will be skipped during Media3 Transformer export.",
+                    severity = RenderDoctorSeverity.CRITICAL,
+                    actionLabel = "Relink First Missing",
+                    actionKey = "RELINK_MISSING",
+                )
+            )
+        }
+
+        // 3. Storage headroom
+        if (caps.freeStorageMb in 1..(estimatedMb + 64L)) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "low_storage",
+                    title = "Low free storage (${caps.freeStorageMb} MB)",
+                    explanation = "Estimated output (~${estimatedMb} MB) plus 64 MB buffer exceeds free disk space.",
+                    impact = "Export will abort before muxing finishes.",
+                    severity = RenderDoctorSeverity.CRITICAL,
+                    actionLabel = "Lower Bitrate",
+                    actionKey = "OPTIMIZE_BITRATE",
+                )
+            )
+        }
+
+        // 4. Audio clipping risk
+        val hotClips = doc.clips.filter {
+            !it.audioMix.muted &&
+                (it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO) &&
+                (it.audioMix.volume > 1.28f || (it.audioMix.volume > 1.0f && !it.audioMix.limiterEnabled))
+        }
+        if (hotClips.isNotEmpty()) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "audio_clipping",
+                    title = "Audio clipping risk on ${hotClips.size} clip(s)",
+                    explanation = "High clip gain (>100%) can push PCM peaks above 0 dBFS.",
+                    impact = "Harsh digital distortion during dialogue or beat drops.",
+                    severity = RenderDoctorSeverity.WARNING,
+                    actionLabel = "Normalise Audio",
+                    actionKey = "NORMALISE_AUDIO",
+                )
+            )
+        }
+
+        // 5. Unintended gaps on Video 1
+        val v1Clips = doc.clips.filter { it.trackId == "track_v1" }.sortedBy { it.startTimeMs }
+        var hasGap = v1Clips.firstOrNull()?.let { it.startTimeMs > 120L } == true
+        for (i in 0 until v1Clips.size - 1) {
+            val endA = v1Clips[i].startTimeMs + v1Clips[i].durationMs
+            if (v1Clips[i + 1].startTimeMs - endA > 120L) {
+                hasGap = true
+                break
+            }
+        }
+        if (hasGap) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "timeline_gaps",
+                    title = "Gaps detected on Video 1",
+                    explanation = "Empty black gaps exist between adjacent clips on the primary video lane.",
+                    impact = "Black flashes or abrupt silent pauses between cuts.",
+                    severity = RenderDoctorSeverity.WARNING,
+                    actionLabel = "Close Gaps",
+                    actionKey = "CLOSE_GAPS",
+                )
+            )
+        }
+
+        // 6. Heavy FX shader stack vs device memory
+        val activeFxCount = doc.clips.sumOf { c -> c.effects.count { it.enabled } }
+        if ((caps.lowMemoryDevice && activeFxCount > 6) || activeFxCount > 14) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "heavy_fx",
+                    title = "Heavy OpenGL FX load ($activeFxCount active nodes)",
+                    explanation = "Stacking many GLSL passes increases GPU shader compile & frame time.",
+                    impact = "Slower scrubbing in live viewport; final export remains bit-accurate.",
+                    severity = RenderDoctorSeverity.WARNING,
+                    actionLabel = "Enable 540p Proxy",
+                    actionKey = "ENABLE_PROXY",
+                )
+            )
+        }
+
+        // 7. 4K or high FPS hardware encode hint
+        if (settings.resolution == ExportResolution.UHD_4K && !caps.supports4kEncodeHint) {
+            issues.add(
+                RenderDoctorIssue(
+                    id = "4k_device_hint",
+                    title = "4K encode above device hardware hint",
+                    explanation = "MediaCodec reported limited 3840x2160 encoder capability or low RAM.",
+                    impact = "1080p will render significantly faster with higher stability.",
+                    severity = RenderDoctorSeverity.INFO,
+                    actionLabel = "Use 1080p",
+                    actionKey = "SET_1080P",
+                )
+            )
+        }
+
+        var score = 100
+        issues.forEach { issue ->
+            score -= when (issue.severity) {
+                RenderDoctorSeverity.CRITICAL -> 30
+                RenderDoctorSeverity.WARNING -> 10
+                RenderDoctorSeverity.INFO -> 4
+            }
+        }
+        val clamped = score.coerceIn(0, 100)
+        val statusLabel = when {
+            issues.any { it.severity == RenderDoctorSeverity.CRITICAL } -> "Action Required"
+            issues.any { it.severity == RenderDoctorSeverity.WARNING } -> "Review Warnings"
+            else -> "Ready to Render"
+        }
+
+        return RenderDoctorReport(
+            scorePercent = clamped,
+            statusLabel = statusLabel,
+            estimatedSizeMb = estimatedMb,
+            issues = issues,
         )
     }
 

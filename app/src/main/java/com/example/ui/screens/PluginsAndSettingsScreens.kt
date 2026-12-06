@@ -61,6 +61,7 @@ import com.example.core.model.PreviewQualityTier
 import com.example.core.model.ThemeMode
 import com.example.core.model.UpdateChannel
 import com.example.core.model.WorkspaceDensityMode
+import com.example.data.local.AuditLogEntity
 import com.example.data.local.InstalledPluginEntity
 import com.example.data.prefs.KairoUserPreferences
 import com.example.plugins.PluginManifest
@@ -313,6 +314,7 @@ fun SettingsScreen(
     preferences: KairoUserPreferences,
     capabilities: DeviceCapabilitiesSnapshot,
     updaterState: UpdaterUiState,
+    auditLogs: List<AuditLogEntity> = emptyList(),
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetOrientationPolicy: (OrientationPolicy) -> Unit,
     onSetWorkspaceDensity: (WorkspaceDensityMode) -> Unit,
@@ -344,6 +346,7 @@ fun SettingsScreen(
     var repoName by remember(preferences.githubRepoName) { mutableStateOf(preferences.githubRepoName) }
     var includePaths by remember { mutableStateOf(false) }
     var diagnosticsPreview by remember { mutableStateOf<String?>(null) }
+    var showAuditDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -574,6 +577,13 @@ fun SettingsScreen(
                 }
 
                 OutlinedButton(
+                    onClick = { showAuditDialog = true },
+                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("view_audit_trail_button"),
+                ) {
+                    Text("View Engine Audit Trail (${auditLogs.size} events)")
+                }
+
+                OutlinedButton(
                     onClick = onResetDefaults,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalKairoColors.current.warning),
                     modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("reset_settings_defaults_button"),
@@ -595,6 +605,29 @@ fun SettingsScreen(
                 )
             },
             confirmButton = { TextButton(onClick = { diagnosticsPreview = null }) { Text("Close") } },
+        )
+    }
+
+    if (showAuditDialog) {
+        AlertDialog(
+            onDismissRequest = { showAuditDialog = false },
+            title = { Text("KAIRO Activity & Audit Trail") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (auditLogs.isEmpty()) {
+                        Text("No engine audit events recorded yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        auditLogs.take(15).forEach { log ->
+                            Text(
+                                "[${log.category}] ${log.action}: ${log.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (log.isWarning) LocalKairoColors.current.warning else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAuditDialog = false }) { Text("Close") } },
         )
     }
 }

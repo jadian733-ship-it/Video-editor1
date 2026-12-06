@@ -1,0 +1,824 @@
+KAIRO — ADVANCED EDITOR EXPANSION 3.0
+Complete feature specification
+Status: Proposed expansion for the KAIRO master specification
+
+PURPOSE
+Expand all seven editor subsystems together: effects, animation, timeline, audio, media management, interface/UX, and rendering/export. These systems must work together through one shared project model, preview pipeline, and export renderer. This document describes product requirements, not proof that any feature is already implemented.
+
+CORE PRODUCT PRINCIPLES
+1. Non-destructive editing wherever practical.
+2. Every visible control must perform its advertised function.
+3. Effects must appear correctly in preview and final export.
+4. Editing state must survive app restarts, crashes, and orientation changes.
+5. Undo/redo and history must cover all supported editing operations.
+6. Heavy processing must not freeze the entire interface.
+7. Performance must adapt to device capabilities, memory, storage, and thermal conditions.
+8. Unsupported codecs, hardware features, or formats must be clearly identified and handled with fallbacks where possible.
+9. Local projects must remain usable offline; cloud failures must not destroy local work.
+10. Features must be marked experimental if they are not sufficiently reliable. Never present placeholders as finished functionality.
+11. No feature may be considered complete merely because its interface exists. It must be implemented, tested, integrated, and verified in preview and export.
+12. Avoid promises of unlimited performance. Layer counts, effects, resolution, and processing are constrained by device resources.
+
+============================================================
+1. EFFECTS AND VISUAL EFFECTS ENGINE
+============================================================
+
+1.1 Effect architecture
+- Non-destructive effect stacks.
+- Effect layers and adjustment layers.
+- Effect groups and nested effect groups.
+- Reorderable processing chains.
+- Effect masks and track mattes.
+- Per-effect keyframes.
+- Effect-level blend modes.
+- Effect isolation and solo preview.
+- Effect bypass and enable/disable controls.
+- Effect dependency tracking.
+- Effect presets and custom libraries.
+- Copy and paste effect stacks.
+- Effect parameter linking.
+- Effect version and compatibility management.
+- Effect reset-to-default controls.
+- Effect search, filtering, favourites, and recently used effects.
+- Effect-level performance indicators.
+- Effect-level caching where appropriate.
+- Clear error states for unsupported or failed effects.
+
+1.2 Visual effects library
+Lighting:
+- Bloom and glow.
+- Lens flares.
+- Light leaks.
+- Light rays and stylised beams.
+- Highlight glow.
+- Exposure effects.
+
+Blur:
+- Gaussian blur.
+- Directional blur.
+- Radial blur.
+- Zoom blur.
+- Lens blur.
+- Selective blur.
+- Motion blur where supported.
+
+Distortion:
+- Wave.
+- Ripple.
+- Displacement.
+- Warp.
+- Lens distortion.
+- Heat distortion.
+- Perspective distortion.
+- Chromatic aberration.
+
+Glitch:
+- RGB channel separation.
+- Digital noise.
+- Scanlines.
+- Pixel sorting-style effects where implemented.
+- Signal interference.
+- Frame displacement.
+
+Motion:
+- Echo.
+- Motion trails.
+- Frame blending.
+- Directional movement effects.
+- Temporal effects.
+
+Cinematic:
+- Film grain.
+- Halation-style effects.
+- Vignette.
+- Lens effects.
+- Texture overlays.
+- Film colour treatments.
+
+Anime and stylisation:
+- Aura and energy effects.
+- Anime outlines.
+- Impact flashes.
+- Speed lines.
+- Manga-style halftone.
+- Stylised colour treatments.
+- Dramatic lighting effects.
+
+Particles:
+- Sparks.
+- Dust.
+- Smoke and fog.
+- Procedural particles.
+- Custom particle emitters.
+- Particle motion and lifetime controls.
+
+Texture:
+- Noise generators.
+- Pattern generators.
+- Halftone.
+- Film textures.
+- Procedural texture generation.
+
+Colour:
+- Curves.
+- Channel mixing.
+- HSL.
+- Colour grading.
+- Selective colour.
+- Gradient mapping.
+
+1.3 Advanced effect creation
+- Custom effect graphs.
+- Shader-based effects using supported, sandboxed shader interfaces.
+- Procedural textures.
+- Particle emitters.
+- Custom displacement maps.
+- Gradient generators.
+- Noise generators.
+- Shape generators.
+- Texture compositing.
+- Effect parameter expressions.
+- Reusable effect presets.
+- User-defined effect controls.
+- Effect preview and test footage.
+- Effect packaging and versioning.
+
+1.4 Effect preview
+- Live preview when performance permits.
+- Before-and-after comparison.
+- Split-screen comparison.
+- Adjustable effect intensity.
+- Preview selected effects.
+- Preview selected clips and layers.
+- Preview quality controls.
+- Effect performance estimates.
+- Cache status.
+- Clear indication when preview quality is reduced.
+- Final-quality render verification.
+
+============================================================
+2. ANIMATION AND KEYFRAME ENGINE
+============================================================
+
+2.1 Animatable properties
+- Position.
+- Scale.
+- Rotation.
+- Anchor point.
+- Opacity.
+- Colour and gradients.
+- Blur.
+- Glow.
+- Mask paths.
+- Camera movement.
+- Audio-reactive parameters.
+- Custom effect parameters.
+- Supported text properties.
+- Supported 3D object properties.
+
+2.2 Graph editor
+- Value graphs.
+- Speed graphs.
+- Bézier handles.
+- Custom easing.
+- Linear interpolation.
+- Hold interpolation.
+- Ease-in and ease-out.
+- Curve presets.
+- Multiple curve comparison.
+- Copy and paste curves.
+- Animation range selection.
+- Curve smoothing.
+- Tangent editing.
+- Keyframe selection and grouping.
+- Keyframe labels and navigation.
+- Accurate frame/time display.
+
+2.3 Advanced animation
+- Motion paths.
+- Path-following animation.
+- Parenting.
+- Constraints.
+- Procedural animation.
+- Looping animations.
+- Motion trails.
+- Secondary motion.
+- Animation rigging where supported.
+- Animation presets.
+- Animation recording where supported.
+- Reusable animation behaviours.
+- Multi-object animation.
+- Expression-driven properties through a safe expression system.
+- Animation retiming.
+- Animation mirroring and reversal.
+- Copy/paste animation between compatible properties.
+
+2.4 Animation Blueprint
+Allow users to save complete animation systems, including properties, keyframes, curves, timing, and dependencies, then apply them to compatible objects. Provide compatibility checks and let users inspect or modify the applied animation.
+
+============================================================
+3. TIMELINE AND CLIP EDITING ENGINE
+============================================================
+
+3.1 Core editing
+- Frame-accurate trimming.
+- Split and merge.
+- Ripple editing.
+- Roll editing.
+- Slip editing.
+- Slide editing.
+- Multi-clip selection.
+- Multi-track editing.
+- Clip grouping.
+- Nested sequences.
+- Compound clips.
+- Clip duplication.
+- Clip replacement while preserving compatible edits.
+- Clip locking.
+- Clip muting.
+- Clip labels.
+- Track organisation.
+- Clipboard operations.
+- Batch operations.
+- Snap-to-playhead, markers, beats, and clip boundaries.
+- Optional magnetic timeline mode.
+- Manual free-position timeline mode.
+
+3.2 Timeline navigation
+- Horizontal and vertical scrolling.
+- Deep timeline zoom.
+- Playhead navigation.
+- Frame stepping.
+- Timeline bookmarks.
+- Custom markers.
+- Colour-coded markers.
+- Beat markers.
+- Snapping controls.
+- Custom timeline layouts.
+- Saved timeline views.
+- Navigation history.
+- Range selection and loop playback.
+- Track height controls.
+- Waveform visibility controls.
+
+3.3 Advanced track management
+- Video tracks.
+- Image tracks.
+- Audio tracks.
+- Text tracks.
+- Adjustment tracks.
+- Mask tracks.
+- Data tracks.
+- Track folders.
+- Track groups.
+- Track parenting.
+- Track visibility.
+- Track solo and mute.
+- Track blending.
+- Track locking.
+- Track reordering.
+- Track-level naming and colour labels.
+- Practical resource-aware layer and track limits.
+
+3.4 Time manipulation and reverse editing
+- Reverse entire clips.
+- Reverse selected sections where supported.
+- Variable-speed playback.
+- Forward and reverse velocity curves.
+- Smooth speed ramps.
+- Optical-flow interpolation where supported.
+- Frame blending.
+- Freeze frames.
+- Forward-reverse loops.
+- Time remapping.
+- Independent audio and video speed controls.
+- Custom velocity handles.
+- Reverse preview comparison.
+- Smoothness controls.
+- Clear separation of playback direction, playback speed, velocity changes, interpolation, and motion blur.
+- Preserve original source media and make reverse/time-remapping operations non-destructive.
+- Preview demanding interpolation at adaptive quality.
+- Explain when interpolation is unavailable or may produce artifacts.
+
+3.5 Timeline History
+Provide a visual history of editing operations. Users should be able to inspect, undo, and restore supported changes without unintentionally replacing unrelated work. History must handle dependencies and report when an operation cannot safely be restored.
+
+============================================================
+4. AUDIO PRODUCTION AND SYNCHRONISATION
+============================================================
+
+4.1 Audio editing
+- Multiple audio tracks.
+- Waveform editing.
+- Sample-level editing where supported.
+- Audio trimming.
+- Splitting.
+- Merging.
+- Volume automation.
+- Fade-in and fade-out.
+- Stereo controls.
+- Channel management.
+- Audio track grouping.
+- Audio synchronisation.
+- Audio markers.
+- Track gain and pan.
+- Audio clip speed controls.
+- Audio preview and monitoring.
+
+4.2 Audio effects
+- Equaliser.
+- Compressor.
+- Limiter.
+- Reverb.
+- Delay.
+- Distortion.
+- Noise reduction.
+- Stereo widening.
+- Pitch shifting.
+- Filters.
+- Custom effect chains.
+- Effect presets.
+- Per-track and per-clip processing.
+
+4.3 Advanced audio
+- Beat detection.
+- Beat-grid editing.
+- Tempo controls.
+- Audio-reactive animation.
+- Automatic audio ducking.
+- Voiceover recording where device permissions and hardware allow.
+- Audio recording monitoring.
+- Silence detection.
+- Audio normalisation.
+- Audio peak detection.
+- Loudness monitoring.
+- Audio visualisers.
+- Clip synchronisation using audio waveforms.
+- Manual sync correction.
+- Audio/video sync validation during export.
+
+4.4 Beat Intelligence
+Detect possible beats, musical sections, and rhythm patterns. Generate editable markers and let users synchronise cuts, transitions, and animations to them. Detection must be presented as suggestions, not guaranteed musical truth. Users must be able to edit, delete, and create markers manually.
+
+============================================================
+5. MEDIA IMPORTING AND ASSET MANAGEMENT
+============================================================
+
+5.1 Importing
+- Video import.
+- Image import.
+- Audio import.
+- Image sequence import where supported.
+- Supported project imports where implemented.
+- Android document picker integration.
+- Batch importing.
+- Import presets.
+- Media format detection.
+- Import error reporting.
+- Clear unsupported-format messages.
+- Permission-aware media access.
+- Avoid copying large files unnecessarily; offer managed copies or references with clear explanations.
+
+5.2 Asset library
+- Custom folders.
+- Tags.
+- Search.
+- Filters.
+- Favourites.
+- Recent assets.
+- Asset collections.
+- Asset previews.
+- Thumbnail generation.
+- Waveform generation.
+- Duplicate detection.
+- Metadata inspection.
+- Sorting by name, date, duration, type, size, and resolution.
+- User-defined asset descriptions.
+- Optional user-controlled labels.
+
+5.3 Media reliability
+- Missing-media detection.
+- Relinking.
+- Asset replacement.
+- File integrity checks.
+- Proxy media.
+- Cached previews.
+- Storage monitoring.
+- Project dependency reports.
+- Offline media support.
+- Clear distinction between original media, proxies, cache, and generated assets.
+- Recovery guidance when an asset is unavailable.
+- Avoid deleting source files without explicit confirmation.
+
+5.4 Smart Media Index
+Build a searchable index of project footage using metadata and user-defined tags. Search by filename, date, duration, resolution, frame rate, media type, or assigned description. Optional local analysis may suggest labels, but users must control whether analysis is enabled and must be able to correct its results.
+
+============================================================
+6. EDITOR INTERFACE AND USER EXPERIENCE
+============================================================
+
+6.1 Workspace design
+- Portrait editing layout.
+- Landscape professional layout.
+- Auto-rotate.
+- Force landscape.
+- Force portrait.
+- Resizable panels.
+- Collapsible panels.
+- Dockable panels where supported.
+- Custom workspace layouts.
+- Floating preview panels where supported.
+- Custom toolbars.
+- Workspace presets.
+- Workspace import/export.
+- Preserve workspace and editing state during orientation changes.
+- Compact layouts for small displays.
+- Spacious layouts for larger displays.
+
+6.2 Navigation
+- Global command search.
+- Contextual toolbars.
+- Context-sensitive menus.
+- Searchable effects.
+- Recent tools.
+- Favourite tools.
+- Recently used presets.
+- Custom shortcuts.
+- Tooltips.
+- Interactive tutorials.
+- Consistent navigation across workspaces.
+- Clear indication of selected clip, layer, track, and object.
+
+6.3 Touch controls
+- Customisable gestures.
+- Multi-touch timeline navigation.
+- Pinch-to-zoom.
+- Drag-to-reorder.
+- Long-press contextual menus.
+- Precision adjustment controls.
+- Haptic feedback where appropriate and supported.
+- Adjustable gesture sensitivity.
+- Accessible alternatives for gesture actions.
+- Prevent accidental destructive actions.
+
+6.4 Professional controls
+- External keyboard support.
+- External mouse support.
+- Keyboard shortcut editor.
+- Pointer-based precision controls.
+- Multi-window support where Android permits it.
+- Custom panel arrangement.
+- Command palette.
+- Tool search.
+- Customisable panel groups.
+
+6.5 Adaptive Workspace
+Offer compact layouts on small screens and spacious professional layouts on larger displays while preserving user customisations. Adapt panel arrangement without hiding essential functions or losing state.
+
+============================================================
+7. RENDERING AND EXPORT ENGINE
+============================================================
+
+7.1 Export configuration
+- Resolution.
+- Frame rate.
+- Video codec.
+- Bitrate.
+- Audio codec.
+- Audio bitrate.
+- Sample rate.
+- Quality presets.
+- Custom export profiles.
+- Aspect-ratio presets.
+- Colour-space options where supported.
+- Codec capability detection.
+- Clear compatibility explanations.
+
+7.2 Rendering
+- Hardware encoding where supported.
+- Software encoding fallback.
+- Preview rendering.
+- Full-quality rendering.
+- Render queue.
+- Render-region selection.
+- Individual composition rendering.
+- Image sequence export where implemented.
+- Audio-only export.
+- Project archive export.
+- Transparent output only for formats and codecs that support it.
+- Progress reporting.
+- Render cancellation.
+- Safe handling of background work within Android restrictions.
+
+7.3 Render management
+- Estimated file size.
+- Estimated render time.
+- Storage checks.
+- Failed-render diagnostics.
+- Recovery checkpoints.
+- Export validation.
+- Audio/video synchronisation checks.
+- Render logs.
+- Clear render failure explanations.
+- Ability to retry failed exports.
+- Avoid claiming a render succeeded until the output file has been verified.
+
+7.4 Performance
+- Adaptive preview resolution.
+- Proxy workflows.
+- Intelligent caching.
+- Memory monitoring.
+- Thermal-aware quality adjustments.
+- GPU capability detection.
+- CPU fallback.
+- Render workload management.
+- Resource-aware layer processing.
+- Avoid blocking the UI during expensive operations.
+- Graceful handling of memory pressure.
+- Clear warnings when a project exceeds recommended device capabilities.
+
+7.5 Render Doctor
+Before exporting, analyse the project for potential problems:
+- Missing media.
+- Unsupported codecs.
+- Audio clipping.
+- Timeline gaps.
+- Offline assets.
+- Heavy effect combinations.
+- Unusual frame-rate conversions.
+- Insufficient storage.
+- Unsupported output settings.
+- Potential audio/video synchronisation issues.
+
+For each warning, explain the issue, severity, likely impact, and suggested fix. Do not silently alter the project. Let users accept or ignore recommendations.
+
+============================================================
+8. CROSS-SYSTEM INTEGRATION
+============================================================
+
+All subsystems must communicate through a shared project model, timeline, preview pipeline, and export renderer.
+
+Integration requirements:
+- Timeline changes update the preview.
+- Animation changes update effect properties.
+- Effects respect masks, blend modes, and layer order.
+- Audio markers can control supported animation properties.
+- Media replacement preserves compatible edits.
+- Compositions can be nested.
+- Code-created effects can appear in the effects library after validation.
+- Custom transitions can be used directly on the timeline.
+- Render settings respect composition properties.
+- Project history tracks supported changes across workspaces.
+- Preview and export use consistent processing definitions.
+- Unsupported features must be clearly identified rather than silently omitted.
+- Project files must preserve dependencies and compatibility information.
+
+8.1 Unified Inspector
+Provide one consistent inspector panel for every selected object. When selecting a clip, show clip properties; when selecting an effect, show effect parameters; when selecting a camera, show camera controls.
+
+Inspector features:
+- Searchable properties.
+- Expandable sections.
+- Keyframe toggles.
+- Reset-to-default controls.
+- Copy/paste properties.
+- Property linking.
+- Custom property groups.
+- Numeric precision controls.
+- Context-sensitive controls.
+- Clear indication of animated properties.
+- Safe handling of unsupported properties.
+
+8.2 Global Command Palette
+Search for an action and execute it immediately. Example commands:
+- Add adjustment layer.
+- Reverse selected clip.
+- Create keyframe.
+- Open graph editor.
+- Add glow.
+- Show audio waveform.
+- Export composition.
+- Open Render Doctor.
+- Find missing media.
+- Open selected clip in the inspector.
+
+The command palette must only display actions that are available in the current context and must provide understandable results.
+
+============================================================
+9. ADVANCED CREATIVE WORKFLOWS
+============================================================
+
+9.1 Anime velocity edit workflow
+1. Import anime footage and music.
+2. Detect scenes and suggest beat markers.
+3. Arrange footage on the timeline.
+4. Create custom velocity curves and reverse sections.
+5. Add transitions, impact frames, and motion effects.
+6. Synchronise animation to music.
+7. Grade the composition and export.
+
+9.2 Cinematic edit workflow
+1. Import and organise footage.
+2. Synchronise camera footage and audio.
+3. Build a multi-track composition.
+4. Apply colour grading and masking.
+5. Animate camera movement and transitions.
+6. Check the composition with reference viewers.
+7. Validate and render.
+
+9.3 Custom visual effect workflow
+1. Import footage.
+2. Open Code Studio or the node compositor.
+3. Create a custom effect.
+4. Preview it on selected footage.
+5. Adjust parameters and animation.
+6. Validate and save it as a reusable effect.
+7. Use it in other projects.
+
+============================================================
+10. ADDITIONAL EDITOR FEATURES
+============================================================
+
+Captions:
+- Automatic transcription where supported.
+- Word-level timing where supported.
+- Subtitle styling.
+- Caption track editing.
+- Manual transcript correction.
+- Caption import/export in supported formats.
+
+Text:
+- Kinetic typography.
+- Text presets.
+- Text tracking and spacing.
+- Per-character and per-word animation.
+- Text outlines, shadows, and gradients.
+- Text-on-path where supported.
+
+Images:
+- SVG support where implemented.
+- Image sequences.
+- Advanced transformations.
+- Alpha transparency.
+- Image replacement while preserving compatible properties.
+
+Compositions:
+- Nested compositions.
+- Reusable composition templates.
+- Composition settings.
+- Composition dependency inspection.
+
+Stabilisation:
+- Motion analysis.
+- Stabilisation controls.
+- Adjustable crop and smoothing.
+- Before-and-after comparison.
+- Clear indication of processing limitations.
+
+Footage:
+- Variable frame-rate detection and handling.
+- Metadata inspection.
+- Frame-rate conversion controls.
+- High-frame-rate footage support where hardware and formats permit.
+
+Projects:
+- Snapshots.
+- Version history.
+- Branching or alternate versions.
+- Backups and recovery.
+- Project integrity checks.
+- Project archive and portability.
+
+Collaboration:
+- Review comments.
+- Shared project review.
+- Version comparison.
+- Clear ownership and permission controls.
+- Conflict detection for concurrent edits.
+- Local editing must not depend on collaboration services.
+
+Accessibility:
+- Adjustable interface scale.
+- Readable controls.
+- Contrast options.
+- Accessible labels.
+- Alternatives to gesture-only actions.
+- Clear error and warning messages.
+- Avoid relying on colour alone to communicate status.
+
+Tutorials:
+- Interactive lessons.
+- Tooltips.
+- Guided workflows.
+- Sample projects.
+- Searchable documentation.
+- Tutorials must match the actual installed feature set.
+
+============================================================
+11. QUALITY ASSURANCE AND ACCEPTANCE REQUIREMENTS
+============================================================
+
+11.1 Functional completeness
+- Every visible control must have a working action.
+- No fake buttons.
+- No placeholder editing operations presented as complete.
+- Every supported operation must update project data correctly.
+- Every supported effect must work in preview and export.
+- Every supported animation must render consistently.
+- Every supported audio operation must preserve synchronisation.
+- Import and export failures must be reported clearly.
+
+11.2 Reliability
+- Autosave and recovery.
+- Safe project writes.
+- Crash recovery.
+- Orientation-change state preservation.
+- Undo/redo regression tests.
+- Project reopen tests.
+- Missing-media tests.
+- Long-timeline tests.
+- Multi-track tests.
+- Large-file tests.
+- Export interruption and recovery tests.
+
+11.3 Performance
+- Test on low-, mid-, and high-capability Android devices.
+- Measure memory, CPU, GPU, storage, and thermal behaviour where available.
+- Test adaptive preview quality.
+- Test proxy workflows.
+- Test cache invalidation.
+- Test heavy effect stacks.
+- Test large numbers of tracks within practical resource limits.
+- Avoid blocking the UI thread.
+- Provide graceful degradation rather than crashing.
+
+11.4 Rendering correctness
+- Compare preview and exported frames.
+- Verify frame count and duration.
+- Verify audio/video synchronisation.
+- Verify output dimensions and frame rate.
+- Verify file integrity.
+- Verify alpha only when supported by the selected output format.
+- Verify that unsupported effects are not silently dropped.
+
+11.5 Completion criteria
+A feature is complete only when:
+1. Its implementation exists.
+2. Its controls are connected.
+3. It integrates with the shared project model.
+4. It works in preview.
+5. It works in final export where applicable.
+6. It saves and restores correctly.
+7. Automated tests pass.
+8. Regression tests pass.
+9. Errors are handled and explained.
+10. Its performance limitations are documented.
+
+Do not substitute mockups, static screens, sample-only behaviour, or roadmap text for working implementations. If a capability cannot yet be implemented, label it clearly as planned or experimental.
+
+============================================================
+12. ARCHITECTURE GUIDANCE
+============================================================
+
+Recommended conceptual architecture:
+
+KAIRO Studio
+  - Timeline Engine
+  - Media and Asset Manager
+  - Effects Engine
+  - Animation Engine
+  - Compositing Engine
+  - Audio Engine
+  - Colour Engine
+  - Preview Renderer
+  - Export Renderer
+  - Project Data Model
+  - Autosave and Recovery
+  - Performance Profiler
+  - Unified Inspector
+  - Command Palette
+
+All subsystems should use explicit, versioned interfaces and shared project data definitions. Avoid separate incompatible implementations of preview and export processing. Keep expensive work off the UI thread. Use capability detection and fallbacks for Android devices.
+
+The architecture must be compatible with the existing KAIRO codebase. Inspect the actual repository and current implementation before changing files. Do not assume a feature exists because it appears in a design or earlier specification. Do not replace working functionality unnecessarily.
+
+============================================================
+13. PRODUCT EXPERIENCE REQUIREMENTS
+============================================================
+
+- Maintain KAIRO's dark graphite/charcoal visual direction, with soft grey panels and restrained electric purple and icy blue accents.
+- Do not use pure OLED black as the dominant background.
+- Avoid excessive neon, clutter, and unnecessary menus.
+- Keep advanced controls discoverable through contextual panels and expandable sections.
+- Make common editing operations fast and accessible.
+- Allow advanced users to customise their workspace.
+- Support portrait and landscape layouts.
+- Preserve state across orientation changes.
+- Do not sacrifice usability merely to expose every feature at once.
+- Use consistent interaction patterns across all workspaces.
+- Provide useful empty states, loading states, error states, and recovery states.
+
+FINAL INSTRUCTION
+Treat this document as one integrated editor expansion, not seven disconnected products. Plan the data model, interfaces, rendering pipeline, persistence, performance, and testing together. Preserve existing working functionality. Do not claim completion without evidence from builds, tests, and actual editing/export workflows.
+
+The goal is a professional, extensible Android editing environment that remains understandable and usable on a range of devices. All capabilities must be grounded in what can actually be implemented and tested.

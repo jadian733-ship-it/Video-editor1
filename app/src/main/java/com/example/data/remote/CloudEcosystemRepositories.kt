@@ -466,6 +466,16 @@ class CloudEcosystemRepository(
         }
     }
 
+    fun observeTemplateReviews(templateId: String): Flow<List<CloudTemplateReview>> =
+        safeQueryFlow(
+            "templates/$templateId/reviews",
+            db.collection("templates").document(templateId).collection("reviews")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(30),
+        ) { docs ->
+            docs.mapNotNull { it.toObject(CloudTemplateReview::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+        }
+
     suspend fun rateTemplate(templateId: String, authorName: String, stars: Int, comment: String): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val reviewRef = db.collection("templates").document(templateId).collection("reviews").document(uid)

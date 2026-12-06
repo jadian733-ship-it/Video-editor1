@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Publish
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -147,8 +148,10 @@ fun TemplatesScreen(
     var search by remember { mutableStateOf("") }
     var showPublishDialog by remember { mutableStateOf(false) }
     var rateTarget by remember { mutableStateOf<CloudTemplateListing?>(null) }
+    var detailTarget by remember { mutableStateOf<CloudTemplateListing?>(null) }
 
     val templatesState = cloudVm?.templatesState?.collectAsStateWithLifecycle()?.value
+    val templateReviewsState = cloudVm?.selectedTemplateReviews?.collectAsStateWithLifecycle()?.value
     if (cloudVm != null) {
         val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
         LaunchedEffect(msg) {
@@ -272,6 +275,12 @@ fun TemplatesScreen(
                                         Spacer(Modifier.width(4.dp))
                                         Text("Use (${tpl.downloadCount})")
                                     }
+                                    OutlinedButton(onClick = {
+                                        detailTarget = tpl
+                                        cloudVm.selectTemplateForDetails(tpl.id)
+                                    }) {
+                                        Text("Details")
+                                    }
                                     OutlinedButton(onClick = { rateTarget = tpl }) {
                                         Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -345,6 +354,54 @@ fun TemplatesScreen(
             )
         }
     }
+
+    detailTarget?.let { tpl ->
+        if (cloudVm != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    detailTarget = null
+                    cloudVm.selectTemplateForDetails(null)
+                },
+                title = { Text("${tpl.title} • v${tpl.version}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Author: ${tpl.authorName} • Category: ${tpl.category}", style = MaterialTheme.typography.labelLarge)
+                        Text("License: ${tpl.licenseName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        Text("Min Engine API: ${tpl.minEngineApi}", style = MaterialTheme.typography.bodySmall)
+                        Text("Changelog: ${tpl.changelog}", style = MaterialTheme.typography.bodySmall)
+                        Text("Reviews:", style = MaterialTheme.typography.labelLarge)
+                        when (val rst = templateReviewsState) {
+                            is CloudUiState.Loading -> CircularProgressIndicator()
+                            is CloudUiState.Error -> Text(rst.message, color = LocalKairoColors.current.error, style = MaterialTheme.typography.bodySmall)
+                            is CloudUiState.Success -> {
+                                if (rst.data.isEmpty()) {
+                                    Text("No user reviews yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    rst.data.take(6).forEach { rev ->
+                                        Text("${rev.stars}★ ${rev.authorName}: ${rev.comment}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            null -> Unit
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        cloudVm.downloadTemplateToLocal(tpl, onOpenedProject)
+                        detailTarget = null
+                        cloudVm.selectTemplateForDetails(null)
+                    }) { Text("Use Template") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        detailTarget = null
+                        cloudVm.selectTemplateForDetails(null)
+                    }) { Text("Close") }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -375,6 +432,8 @@ fun CommunityScreen(
     val commentsState by cloudVm.selectedPostComments.collectAsStateWithLifecycle()
 
     var category by remember { mutableStateOf("All") }
+    var searchQuery by remember { mutableStateOf("") }
+    var challengeFilter by remember { mutableStateOf("All") }
     var showCreatePost by remember { mutableStateOf(false) }
     var activeCommentPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
     var reportPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
@@ -397,9 +456,31 @@ fun CommunityScreen(
         }
 
         item {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("All", "Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
-                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search posts, tags, FX recipes...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("community_search_input"),
+            )
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All", "Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
+                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                    }
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All", "#AMVWeekly", "#VelocityEdit", "#ShaderLab", "#KineticType").forEach { tag ->
+                        FilterChip(
+                            selected = challengeFilter == tag,
+                            onClick = { challengeFilter = tag },
+                            label = { Text(if (tag == "All") "All Challenges" else tag) },
+                        )
+                    }
                 }
             }
         }
@@ -410,7 +491,15 @@ fun CommunityScreen(
                 KairoSectionCard(title = "Community Error") { Text(st.message, color = LocalKairoColors.current.error) }
             }
             is CloudUiState.Success -> {
-                val filtered = st.data.filter { category == "All" || it.category == category }
+                val filtered = st.data.filter { post ->
+                    (category == "All" || post.category == category) &&
+                        (challengeFilter == "All" || post.challengeTag.equals(challengeFilter, ignoreCase = true)) &&
+                        (searchQuery.isBlank() ||
+                            post.title.contains(searchQuery, ignoreCase = true) ||
+                            post.caption.contains(searchQuery, ignoreCase = true) ||
+                            post.recipeSummary.contains(searchQuery, ignoreCase = true) ||
+                            post.tagsCsv.contains(searchQuery, ignoreCase = true))
+                }
                 if (filtered.isEmpty()) {
                     item {
                         KairoSectionCard(title = "Be the First to Post", subtitle = "Share your timeline recipe or AMV drop with the community.") {}
@@ -472,6 +561,7 @@ fun CommunityScreen(
         var caption by remember { mutableStateOf("") }
         var cat by remember { mutableStateOf("AMV") }
         var recipe by remember { mutableStateOf("Manga Flash + Beat Shake + Arctic Chrome LUT") }
+        var challengeTag by remember { mutableStateOf("#AMVWeekly") }
         AlertDialog(
             onDismissRequest = { showCreatePost = false },
             title = { Text("Publish Community Post") },
@@ -480,6 +570,7 @@ fun CommunityScreen(
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("post_title_input"))
                     OutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption / Notes") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = recipe, onValueChange = { recipe = it }, label = { Text("FX Recipe Summary") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = challengeTag, onValueChange = { challengeTag = it }, label = { Text("Challenge Tag (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
                             FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
@@ -489,7 +580,7 @@ fun CommunityScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    cloudVm.publishShowcasePost(title, caption, cat, "16:9", "kairo,amv", recipe, "")
+                    cloudVm.publishShowcasePost(title, caption, cat, "16:9", "kairo,amv", recipe, challengeTag)
                     showCreatePost = false
                 }, modifier = Modifier.testTag("confirm_publish_post_button")) { Text("Publish") }
             },

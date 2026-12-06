@@ -311,6 +311,111 @@ object TimelineEngine {
         return replaceClip(doc, target.copy(keyframes = sorted))
     }
 
+    fun deleteKeyframe(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        keyframeId: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        return replaceClip(doc, target.copy(keyframes = target.keyframes.filterNot { it.id == keyframeId }))
+    }
+
+    fun updateKeyframeHandles(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        keyframeId: String,
+        handleInY: Float,
+        handleOutY: Float,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val updatedKfs = target.keyframes.map {
+            if (it.id == keyframeId) {
+                it.copy(
+                    handleInY = handleInY.coerceIn(0f, 1f),
+                    handleOutY = handleOutY.coerceIn(0f, 1f),
+                )
+            } else {
+                it
+            }
+        }
+        return replaceClip(doc, target.copy(keyframes = updatedKfs))
+    }
+
+    fun copyClipKeyframes(doc: TimelineProjectDocument, clipId: String): List<KeyframePoint> {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return emptyList()
+        return target.keyframes
+    }
+
+    fun pasteClipKeyframes(
+        doc: TimelineProjectDocument,
+        targetClipId: String,
+        copied: List<KeyframePoint>,
+    ): TimelineProjectDocument {
+        if (copied.isEmpty()) return doc
+        val target = doc.clips.firstOrNull { it.id == targetClipId } ?: return doc
+        val pasted = copied.map {
+            it.copy(
+                id = UUID.randomUUID().toString(),
+                timeOffsetMs = it.timeOffsetMs.coerceIn(0L, target.durationMs),
+            )
+        }
+        val merged = (target.keyframes + pasted)
+            .distinctBy { "${it.property.name}_${it.timeOffsetMs / 60L}" }
+            .sortedBy { it.timeOffsetMs }
+        return replaceClip(doc, target.copy(keyframes = merged))
+    }
+
+    fun applyEffectToClips(
+        doc: TimelineProjectDocument,
+        clipIds: Set<String>,
+        effect: EffectNode,
+    ): TimelineProjectDocument {
+        if (clipIds.isEmpty()) return doc
+        val nextClips = doc.clips.map { clip ->
+            if (clip.id !in clipIds) clip
+            else {
+                val node = effect.copy(id = UUID.randomUUID().toString())
+                val filtered = clip.effects.filterNot { it.type == effect.type }
+                clip.copy(effects = filtered + node)
+            }
+        }
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
+    fun updateSpeedRampPoints(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        points: List<SpeedRampPoint>,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val normalized = points.sortedBy { it.timeFraction.coerceIn(0f, 1f) }
+        return replaceClip(doc, target.copy(speedRamp = normalized))
+    }
+
+    fun detachAudioFromVideoClip(
+        doc: TimelineProjectDocument,
+        videoClipId: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == videoClipId } ?: return doc
+        if (target.mediaType != TrackType.VIDEO || target.mediaUri == null) return doc
+        val audioTrackId = doc.tracks.firstOrNull { it.type == TrackType.AUDIO && !it.locked }?.id ?: return doc
+        val audioClip = TimelineClip(
+            trackId = audioTrackId,
+            title = "${target.title} (Audio)",
+            mediaUri = target.mediaUri,
+            mediaType = TrackType.AUDIO,
+            startTimeMs = target.startTimeMs,
+            durationMs = target.durationMs,
+            sourceTrimStartMs = target.sourceTrimStartMs,
+            sourceTotalDurationMs = target.sourceTotalDurationMs,
+            audioMix = target.audioMix.copy(muted = false),
+        )
+        val mutedVideo = target.copy(audioMix = target.audioMix.copy(muted = true))
+        val nextClips = doc.clips.map { if (it.id == target.id) mutedVideo else it } + audioClip
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
     fun evaluateKeyframeValue(
         keyframes: List<KeyframePoint>,
         property: KeyframeProperty,
@@ -450,6 +555,142 @@ object TimelineEngine {
         }
         val withFx = target.copy(effects = (target.effects + fx).distinctBy { it.type })
         return replaceClip(doc, withFx)
+    }
+
+    fun moveEffect(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        effectId: String,
+        direction: Int,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val mutable = target.effects.toMutableList()
+        val idx = mutable.indexOfFirst { it.id == effectId }
+        val nextIdx = idx + direction
+        if (idx < 0 || nextIdx !in mutable.indices) return doc
+        val item = mutable.removeAt(idx)
+        mutable.add(nextIdx, item)
+        return replaceClip(doc, target.copy(effects = mutable))
+    }
+
+    fun resetEffect(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        effectId: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val updatedFx = target.effects.map { fx ->
+            if (fx.id == effectId) fx.copy(intensity = fx.type.defaultIntensity, paramA = 0.5f, paramB = 0.5f, enabled = true) else fx
+        }
+        return replaceClip(doc, target.copy(effects = updatedFx))
+    }
+
+    fun pasteEffectStack(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        stack: List<EffectNode>,
+    ): TimelineProjectDocument {
+        if (stack.isEmpty()) return doc
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val freshNodes = stack.map { it.copy(id = UUID.randomUUID().toString()) }
+        val merged = (target.effects.filterNot { ex -> freshNodes.any { it.type == ex.type } }) + freshNodes
+        return replaceClip(doc, target.copy(effects = merged))
+    }
+
+    fun replaceClipMedia(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        newTitle: String,
+        newMediaUri: String,
+        newMediaType: TrackType,
+        newTotalDurationMs: Long,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val updated = target.copy(
+            title = newTitle.ifBlank { target.title },
+            mediaUri = newMediaUri,
+            mediaType = newMediaType,
+            sourceTrimStartMs = 0L,
+            sourceTotalDurationMs = newTotalDurationMs.coerceAtLeast(target.durationMs),
+        )
+        return replaceClip(doc, updated)
+    }
+
+    fun addAdjustmentClip(
+        doc: TimelineProjectDocument,
+        atTimeMs: Long,
+        durationMs: Long = 3_000L,
+        title: String = "Adjustment Layer",
+    ): TimelineProjectDocument {
+        val fxTrackId = doc.tracks.firstOrNull { it.type == TrackType.EFFECT && !it.locked }?.id
+            ?: return addTrack(doc, TrackType.EFFECT).let { withTrk ->
+                val newTrkId = withTrk.tracks.last { it.type == TrackType.EFFECT }.id
+                addClip(
+                    doc = withTrk,
+                    trackId = newTrkId,
+                    title = title,
+                    mediaUri = null,
+                    mediaType = TrackType.EFFECT,
+                    durationMs = durationMs,
+                    atTimeMs = atTimeMs,
+                )
+            }
+        return addClip(
+            doc = doc,
+            trackId = fxTrackId,
+            title = title,
+            mediaUri = null,
+            mediaType = TrackType.EFFECT,
+            durationMs = durationMs,
+            atTimeMs = atTimeMs,
+        )
+    }
+
+    fun closeTimelineGaps(
+        doc: TimelineProjectDocument,
+        trackId: String = "track_v1",
+    ): TimelineProjectDocument {
+        if (isTrackLocked(doc, trackId)) return doc
+        val laneClips = doc.clips.filter { it.trackId == trackId }.sortedBy { it.startTimeMs }
+        if (laneClips.isEmpty()) return doc
+        var cursor = 0L
+        val packed = mutableMapOf<String, Long>()
+        laneClips.forEach { clip ->
+            packed[clip.id] = cursor
+            cursor += clip.durationMs
+        }
+        val nextClips = doc.clips.map { clip ->
+            val newStart = packed[clip.id]
+            if (newStart != null) clip.copy(startTimeMs = newStart) else clip
+        }
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
+    fun applyAnimationBlueprint(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        blueprint: com.example.core.model.AnimationBlueprintPayload,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val srcDur = blueprint.sourceDurationMs.coerceAtLeast(1L).toFloat()
+        val scaledKfs = blueprint.keyframes.map { kf ->
+            val frac = (kf.timeOffsetMs.toFloat() / srcDur).coerceIn(0f, 1f)
+            kf.copy(
+                id = UUID.randomUUID().toString(),
+                timeOffsetMs = (target.durationMs * frac).toLong().coerceIn(0L, target.durationMs),
+            )
+        }
+        val updated = target.copy(
+            transform = blueprint.transform,
+            keyframes = scaledKfs,
+            speedRamp = blueprint.speedRamp,
+        )
+        return replaceClip(doc, updated)
     }
 
     fun blendModeComposeHint(mode: BlendModeType): String = when (mode) {

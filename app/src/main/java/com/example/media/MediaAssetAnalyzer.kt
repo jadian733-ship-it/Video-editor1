@@ -146,6 +146,59 @@ class MediaAssetAnalyzer(
         missingCount
     }
 
+    suspend fun extractOrGetFilmstrip(
+        asset: MediaAssetEntity,
+        frameCount: Int = 6,
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (asset.mediaType == TrackType.IMAGE.name) {
+            return@withContext listOf(asset.uriString)
+        }
+        if (asset.mediaType != TrackType.VIDEO.name) {
+            return@withContext emptyList()
+        }
+
+        val stripDir = File(context.cacheDir, "filmstrips/${asset.projectId}").apply { mkdirs() }
+        val existing = (0 until frameCount).map { idx -> File(stripDir, "${asset.id}_f$idx.jpg") }
+        if (existing.all { it.exists() && it.length() > 128L }) {
+            return@withContext existing.map { it.absolutePath }
+        }
+
+        val uri = Uri.parse(asset.uriString)
+        val retriever = MediaMetadataRetriever()
+        val resultPaths = mutableListOf<String>()
+        try {
+            retriever.setDataSource(context, uri)
+            val durUs = (asset.durationMs.coerceAtLeast(500L) * 1000L)
+            for (idx in 0 until frameCount) {
+                val outFile = existing[idx]
+                if (!outFile.exists() || outFile.length() <= 128L) {
+                    val timeUs = ((durUs * (idx + 0.5)) / frameCount).toLong().coerceIn(0L, durUs)
+                    val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (frame != null) {
+                        val scaled = Bitmap.createScaledBitmap(frame, 144, 82, true)
+                        FileOutputStream(outFile).use { out ->
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+                        }
+                        if (scaled !== frame) scaled.recycle()
+                        frame.recycle()
+                    }
+                }
+                if (outFile.exists()) {
+                    resultPaths.add(outFile.absolutePath)
+                }
+            }
+        } catch (_: Exception) {
+            asset.thumbnailPath?.let { resultPaths.add(it) }
+        } finally {
+            runCatching { retriever.release() }
+        }
+        if (resultPaths.isEmpty()) {
+            asset.thumbnailPath?.let { listOf(it) } ?: emptyList()
+        } else {
+            resultPaths
+        }
+    }
+
     @OptIn(UnstableApi::class)
     suspend fun generateProxy540p(asset: MediaAssetEntity): String? = withContext(Dispatchers.Main) {
         if (asset.mediaType != TrackType.VIDEO.name) return@withContext null

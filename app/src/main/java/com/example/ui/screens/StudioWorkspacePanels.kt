@@ -1,16 +1,9 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,25 +13,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileCopy
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,167 +57,276 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
 import com.example.core.model.AspectRatioPreset
+import com.example.core.model.AudioMixConfig
 import com.example.core.model.BlendModeType
+import com.example.core.model.ClipTransform
 import com.example.core.model.ColourGradeConfig
 import com.example.core.model.EffectCategory
 import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
-import com.example.core.model.ExportCodec
-import com.example.core.model.ExportResolution
 import com.example.core.model.ExportSettings
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
+import com.example.core.model.MaskConfig
+import com.example.core.model.SpeedRampPoint
 import com.example.core.model.StudioWorkspace
 import com.example.core.model.TextLayerConfig
 import com.example.core.model.TimelineClip
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
+import com.example.core.model.WorkspaceDensityMode
 import com.example.core.timeline.TimelineEngine
 import com.example.data.local.ExportJobEntity
+import com.example.data.local.MediaAssetEntity
 import com.example.data.local.UserPresetEntity
+import com.example.media.SfxPreset
 import com.example.media.VoiceoverState
-import com.example.ui.components.KairoMetricBadge
+import com.example.ui.components.KairoCollapsibleCard
 import com.example.ui.components.KairoSectionCard
+import com.example.ui.components.formatTimecode
 import com.example.ui.theme.LocalKairoColors
 import com.example.ui.viewmodel.StudioUiState
+import kotlin.math.abs
 
 @Composable
 fun StudioWorkspaceInspector(
     state: StudioUiState,
+    assets: List<MediaAssetEntity>,
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     voiceoverState: VoiceoverState,
     capabilities: DeviceCapabilitiesSnapshot,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onSearchQueryChange: (String) -> Unit,
     onSplit: () -> Unit,
     onTrim: (Long, Long) -> Unit,
     onSlip: (Long) -> Unit,
     onSlide: (Long) -> Unit,
+    onDetachAudio: () -> Unit,
     onDeleteSelected: () -> Unit,
     onDuplicate: () -> Unit,
     onFreezeFrame: () -> Unit,
     onMergeNext: () -> Unit,
+    onCloseGaps: () -> Unit,
+    onReplaceSelectedClipMedia: () -> Unit,
     onSetSpeed: (Float) -> Unit,
     onApplySpeedRamp: (String) -> Unit,
+    onUpdateSpeedRampPoints: (List<SpeedRampPoint>) -> Unit,
     onToggleReverse: () -> Unit,
     onToggleSnap: () -> Unit,
     onToggleRipple: () -> Unit,
     onSetAspectRatio: (AspectRatioPreset) -> Unit,
     onAddTextOverlay: (String, String, Boolean) -> Unit,
     onUpdateTextConfig: (TextLayerConfig) -> Unit,
-    onUpdateTransform: (com.example.core.model.ClipTransform) -> Unit,
-    onUpdateMask: (com.example.core.model.MaskConfig) -> Unit,
+    onUpdateTransform: (ClipTransform) -> Unit,
+    onResetTransform: () -> Unit,
+    onUpdateMask: (MaskConfig) -> Unit,
     onAddOrUpdateEffect: (EffectNode) -> Unit,
+    onApplyEffectToSelectedClips: (EffectNode) -> Unit,
     onRemoveEffect: (String) -> Unit,
+    onMoveEffect: (String, Int) -> Unit,
+    onResetEffect: (String) -> Unit,
+    onToggleSoloEffect: (String) -> Unit,
+    onCopyEffectStack: () -> Unit,
+    onPasteEffectStack: () -> Unit,
+    onAddAdjustmentLayer: () -> Unit,
     onSetTransition: (String, Long) -> Unit,
     onSaveEffectsPreset: (String) -> Unit,
+    onSaveAnimationBlueprint: (String) -> Unit,
     onApplyUserPreset: (UserPresetEntity) -> Unit,
     onAddKeyframe: (KeyframeProperty, Float, InterpolationMode) -> Unit,
+    onDeleteKeyframe: (String) -> Unit,
+    onUpdateKeyframeHandles: (String, Float, Float) -> Unit,
+    onCopyKeyframes: () -> Unit,
+    onPasteKeyframes: () -> Unit,
     onUpdateColourGrade: (ColourGradeConfig) -> Unit,
-    onUpdateAudioMix: (com.example.core.model.AudioMixConfig) -> Unit,
+    onResetColourGrade: () -> Unit,
+    onUpdateAudioMix: (AudioMixConfig) -> Unit,
+    onResetAudioMix: () -> Unit,
+    onNormaliseSelectedAudio: () -> Unit,
     onGenerateBeatGrid: (Float) -> Unit,
     onAddBeatPin: () -> Unit,
     onStartVoiceover: () -> Unit,
     onStopVoiceoverInsert: () -> Unit,
+    onSynthesizeSfx: (SfxPreset) -> Unit,
     onGroupNestedSequence: (String) -> Unit,
+    onInsertExistingAsset: (MediaAssetEntity, Boolean) -> Unit,
+    onRelinkAssetClick: (MediaAssetEntity) -> Unit,
     onUpdateExportSettings: (ExportSettings) -> Unit,
+    onRunRenderDoctorFix: (String) -> Unit,
     onStartExport: () -> Unit,
     onCancelExport: (String) -> Unit,
     onImportVideo: () -> Unit,
     onImportAudio: () -> Unit,
 ) {
     val selected = state.primarySelectedClip
+    val query = state.inspectorSearchQuery.trim()
 
-    when (state.activeWorkspace) {
-        StudioWorkspace.EDIT -> EditWorkspacePanel(
-            document = state.document,
-            selected = selected,
-            selectedCount = state.selectedClipIds.size,
-            onImportVideo = onImportVideo,
-            onImportAudio = onImportAudio,
-            onSplit = onSplit,
-            onTrim = onTrim,
-            onSlip = onSlip,
-            onSlide = onSlide,
-            onDeleteSelected = onDeleteSelected,
-            onDuplicate = onDuplicate,
-            onFreezeFrame = onFreezeFrame,
-            onMergeNext = onMergeNext,
-            onSetSpeed = onSetSpeed,
-            onApplySpeedRamp = onApplySpeedRamp,
-            onToggleReverse = onToggleReverse,
-            onToggleSnap = onToggleSnap,
-            onToggleRipple = onToggleRipple,
-            onSetAspectRatio = onSetAspectRatio,
-            onAddTextOverlay = onAddTextOverlay,
-            onUpdateTextConfig = onUpdateTextConfig,
-            onGroupNestedSequence = onGroupNestedSequence,
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Unified Searchable Inspector Bar
+        OutlinedTextField(
+            value = state.inspectorSearchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text("Filter inspector (${state.activeWorkspace.label} properties)...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (state.inspectorSearchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("inspector_search_input"),
         )
 
-        StudioWorkspace.COMPOSITION -> CompositionWorkspacePanel(
-            selected = selected,
-            onUpdateTransform = onUpdateTransform,
-            onUpdateMask = onUpdateMask,
-        )
+        when (state.activeWorkspace) {
+            StudioWorkspace.EDIT -> EditWorkspacePanel(
+                document = state.document,
+                assets = assets,
+                selected = selected,
+                selectedCount = state.selectedClipIds.size,
+                densityMode = densityMode,
+                searchQuery = query,
+                onImportVideo = onImportVideo,
+                onImportAudio = onImportAudio,
+                onInsertExistingAsset = onInsertExistingAsset,
+                onRelinkAssetClick = onRelinkAssetClick,
+                onReplaceSelectedClipMedia = onReplaceSelectedClipMedia,
+                onSplit = onSplit,
+                onTrim = onTrim,
+                onSlip = onSlip,
+                onSlide = onSlide,
+                onDetachAudio = onDetachAudio,
+                onDeleteSelected = onDeleteSelected,
+                onDuplicate = onDuplicate,
+                onFreezeFrame = onFreezeFrame,
+                onMergeNext = onMergeNext,
+                onCloseGaps = onCloseGaps,
+                onAddAdjustmentLayer = onAddAdjustmentLayer,
+                onSetSpeed = onSetSpeed,
+                onApplySpeedRamp = onApplySpeedRamp,
+                onToggleReverse = onToggleReverse,
+                onToggleSnap = onToggleSnap,
+                onToggleRipple = onToggleRipple,
+                onSetAspectRatio = onSetAspectRatio,
+                onAddTextOverlay = onAddTextOverlay,
+                onUpdateTextConfig = onUpdateTextConfig,
+                onGroupNestedSequence = onGroupNestedSequence,
+            )
 
-        StudioWorkspace.EFFECTS -> EffectsWorkspacePanel(
-            selected = selected,
-            presets = presets,
-            onAddOrUpdateEffect = onAddOrUpdateEffect,
-            onRemoveEffect = onRemoveEffect,
-            onSetTransition = onSetTransition,
-            onSaveEffectsPreset = onSaveEffectsPreset,
-            onApplyUserPreset = onApplyUserPreset,
-        )
+            StudioWorkspace.COMPOSITION -> CompositionWorkspacePanel(
+                selected = selected,
+                densityMode = densityMode,
+                searchQuery = query,
+                onUpdateTransform = onUpdateTransform,
+                onResetTransform = onResetTransform,
+                onUpdateMask = onUpdateMask,
+            )
 
-        StudioWorkspace.MOTION -> MotionWorkspacePanel(
-            selected = selected,
-            playheadMs = state.playheadMs,
-            onAddKeyframe = onAddKeyframe,
-        )
+            StudioWorkspace.EFFECTS -> EffectsWorkspacePanel(
+                selected = selected,
+                selectedCount = state.selectedClipIds.size,
+                soloEffectId = state.document.soloEffectId,
+                copiedEffectStack = state.copiedEffectStack,
+                presets = presets,
+                densityMode = densityMode,
+                searchQuery = query,
+                onAddOrUpdateEffect = onAddOrUpdateEffect,
+                onApplyEffectToSelectedClips = onApplyEffectToSelectedClips,
+                onRemoveEffect = onRemoveEffect,
+                onMoveEffect = onMoveEffect,
+                onResetEffect = onResetEffect,
+                onToggleSoloEffect = onToggleSoloEffect,
+                onCopyEffectStack = onCopyEffectStack,
+                onPasteEffectStack = onPasteEffectStack,
+                onAddAdjustmentLayer = onAddAdjustmentLayer,
+                onSetTransition = onSetTransition,
+                onSaveEffectsPreset = onSaveEffectsPreset,
+                onApplyUserPreset = onApplyUserPreset,
+            )
 
-        StudioWorkspace.AUDIO -> AudioWorkspacePanel(
-            document = state.document,
-            selected = selected,
-            voiceoverState = voiceoverState,
-            onUpdateAudioMix = onUpdateAudioMix,
-            onGenerateBeatGrid = onGenerateBeatGrid,
-            onAddBeatPin = onAddBeatPin,
-            onStartVoiceover = onStartVoiceover,
-            onStopVoiceoverInsert = onStopVoiceoverInsert,
-        )
+            StudioWorkspace.MOTION -> MotionWorkspacePanel(
+                selected = selected,
+                playheadMs = state.playheadMs,
+                copiedKeyframes = state.copiedKeyframes,
+                presets = presets,
+                densityMode = densityMode,
+                searchQuery = query,
+                onAddKeyframe = onAddKeyframe,
+                onDeleteKeyframe = onDeleteKeyframe,
+                onUpdateKeyframeHandles = onUpdateKeyframeHandles,
+                onCopyKeyframes = onCopyKeyframes,
+                onPasteKeyframes = onPasteKeyframes,
+                onSaveAnimationBlueprint = onSaveAnimationBlueprint,
+                onApplyUserPreset = onApplyUserPreset,
+                onUpdateSpeedRampPoints = onUpdateSpeedRampPoints,
+                onApplySpeedRamp = onApplySpeedRamp,
+            )
 
-        StudioWorkspace.COLOUR -> ColourWorkspacePanel(
-            selected = selected,
-            onUpdateColourGrade = onUpdateColourGrade,
-        )
+            StudioWorkspace.AUDIO -> AudioWorkspacePanel(
+                document = state.document,
+                assets = assets,
+                selected = selected,
+                playheadMs = state.playheadMs,
+                voiceoverState = voiceoverState,
+                densityMode = densityMode,
+                searchQuery = query,
+                onUpdateAudioMix = onUpdateAudioMix,
+                onResetAudioMix = onResetAudioMix,
+                onNormaliseSelectedAudio = onNormaliseSelectedAudio,
+                onGenerateBeatGrid = onGenerateBeatGrid,
+                onAddBeatPin = onAddBeatPin,
+                onStartVoiceover = onStartVoiceover,
+                onStopVoiceoverInsert = onStopVoiceoverInsert,
+                onSynthesizeSfx = onSynthesizeSfx,
+            )
 
-        StudioWorkspace.EXPORT -> ExportWorkspacePanel(
-            document = state.document,
-            settings = state.exportSettings,
-            exportJobs = exportJobs,
-            capabilities = capabilities,
-            onUpdateSettings = onUpdateExportSettings,
-            onStartExport = onStartExport,
-            onCancelExport = onCancelExport,
-        )
+            StudioWorkspace.COLOUR -> ColourWorkspacePanel(
+                selected = selected,
+                densityMode = densityMode,
+                onUpdateColourGrade = onUpdateColourGrade,
+                onResetColourGrade = onResetColourGrade,
+            )
+
+            StudioWorkspace.EXPORT -> ExportWorkspacePanel(
+                document = state.document,
+                assets = assets,
+                settings = state.exportSettings,
+                exportJobs = exportJobs,
+                capabilities = capabilities,
+                renderDoctorReport = state.renderDoctorReport,
+                onUpdateSettings = onUpdateExportSettings,
+                onRunRenderDoctorFix = onRunRenderDoctorFix,
+                onRelinkAssetClick = onRelinkAssetClick,
+                onImportVideo = onImportVideo,
+                onStartExport = onStartExport,
+                onCancelExport = onCancelExport,
+            )
+        }
     }
 }
 
+internal fun matchesSection(query: String, vararg keywords: String): Boolean =
+    query.isBlank() || keywords.any { it.contains(query, ignoreCase = true) }
+
 @Composable
-private fun NoClipSelectedHint(workspaceName: String) {
+internal fun NoClipSelectedHint(workspaceName: String) {
     KairoSectionCard(
         title = "$workspaceName Inspector",
         subtitle = "Select or import a clip on the timeline to edit its parameters.",
     ) {
         Text(
-            "Tap any clip block in the multi-track timeline above, or import video/photo/audio media.",
+            "Tap any clip block in the multi-track timeline, or import video/photo/audio media.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -229,18 +336,27 @@ private fun NoClipSelectedHint(workspaceName: String) {
 @Composable
 private fun EditWorkspacePanel(
     document: TimelineProjectDocument,
+    assets: List<MediaAssetEntity>,
     selected: TimelineClip?,
     selectedCount: Int,
+    densityMode: WorkspaceDensityMode,
+    searchQuery: String,
     onImportVideo: () -> Unit,
     onImportAudio: () -> Unit,
+    onInsertExistingAsset: (MediaAssetEntity, Boolean) -> Unit,
+    onRelinkAssetClick: (MediaAssetEntity) -> Unit,
+    onReplaceSelectedClipMedia: () -> Unit,
     onSplit: () -> Unit,
     onTrim: (Long, Long) -> Unit,
     onSlip: (Long) -> Unit,
     onSlide: (Long) -> Unit,
+    onDetachAudio: () -> Unit,
     onDeleteSelected: () -> Unit,
     onDuplicate: () -> Unit,
     onFreezeFrame: () -> Unit,
     onMergeNext: () -> Unit,
+    onCloseGaps: () -> Unit,
+    onAddAdjustmentLayer: () -> Unit,
     onSetSpeed: (Float) -> Unit,
     onApplySpeedRamp: (String) -> Unit,
     onToggleReverse: () -> Unit,
@@ -255,54 +371,83 @@ private fun EditWorkspacePanel(
     var textAnim by remember { mutableStateOf("Slide Up") }
     var wordCaptions by remember { mutableStateOf(false) }
 
+    var binQuery by remember { mutableStateOf("") }
+    var binFolder by remember { mutableStateOf("All") }
+    var binSort by remember { mutableStateOf("Newest") }
+
+    val folders = remember(assets) { listOf("All") + assets.map { it.folderName }.distinct().sorted() }
+    val filteredAssets = remember(assets, binQuery, binFolder, binSort) {
+        val base = assets.filter { a ->
+            (binFolder == "All" || a.folderName == binFolder) &&
+                (binQuery.isBlank() || a.displayName.contains(binQuery, ignoreCase = true) || a.codecMime.contains(binQuery, ignoreCase = true))
+        }
+        when (binSort) {
+            "Name" -> base.sortedBy { it.displayName.lowercase() }
+            "Duration" -> base.sortedByDescending { it.durationMs }
+            else -> base.sortedByDescending { it.importedAt }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KairoSectionCard(title = "Media & Canvas Controls", subtitle = "Aspect ${document.aspectRatio.label} • ${document.targetWidth}×${document.targetHeight}") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = onImportVideo,
-                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_visual_media_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Video / Photo")
+        if (matchesSection(searchQuery, "media", "import", "aspect", "ratio", "canvas", "snap", "ripple", "adjustment", "gap")) {
+            KairoCollapsibleCard(
+                title = "Media & Sequence Setup",
+                subtitle = "Aspect ${document.aspectRatio.label} • ${document.targetWidth}×${document.targetHeight}",
+                initiallyExpanded = true,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onImportVideo,
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_visual_media_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Video / Photo")
+                    }
+                    OutlinedButton(
+                        onClick = onImportAudio,
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_audio_media_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Audio / BGM")
+                    }
                 }
-                OutlinedButton(
-                    onClick = onImportAudio,
-                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_audio_media_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Audio / BGM")
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AspectRatioPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = document.aspectRatio == preset,
+                            onClick = { onSetAspectRatio(preset) },
+                            label = { Text(preset.label) },
+                        )
+                    }
                 }
-            }
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AspectRatioPreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = document.aspectRatio == preset,
-                        onClick = { onSetAspectRatio(preset) },
-                        label = { Text(preset.label) },
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = document.snapEnabled, onClick = onToggleSnap, label = { Text("Magnet Snap") })
-                FilterChip(selected = document.rippleModeEnabled, onClick = onToggleRipple, label = { Text("Ripple Mode") })
-                if (selectedCount >= 2) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = document.snapEnabled, onClick = onToggleSnap, label = { Text("Magnet Snap") })
+                    FilterChip(selected = document.rippleModeEnabled, onClick = onToggleRipple, label = { Text("Ripple Mode") })
                     FilterChip(
                         selected = false,
-                        onClick = { onGroupNestedSequence("Nested Comp") },
-                        label = { Text("Nest ($selectedCount)") },
+                        onClick = onAddAdjustmentLayer,
+                        leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text("+ Adjustment Layer") },
                     )
+                    FilterChip(selected = false, onClick = onCloseGaps, label = { Text("Close Gaps") })
+                    if (selectedCount >= 2 && densityMode != WorkspaceDensityMode.BEGINNER) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onGroupNestedSequence("Nested Comp") },
+                            label = { Text("Nest ($selectedCount)") },
+                        )
+                    }
                 }
             }
         }
 
-        if (selected == null) {
-            NoClipSelectedHint("Edit")
-        } else {
-            KairoSectionCard(
+        if (selected != null && matchesSection(searchQuery, "cut", "split", "trim", "slip", "slide", "speed", "reverse", "replace", "freeze", "detach")) {
+            KairoCollapsibleCard(
                 title = "Clip Cut & Timing: ${selected.title}",
-                subtitle = "Dur ${selected.durationMs}ms • TrimStart ${selected.sourceTrimStartMs}ms • Speed ${selected.speed}x",
+                subtitle = "Dur ${selected.durationMs}ms • Speed ${String.format("%.2f", selected.speed)}x",
+                initiallyExpanded = true,
             ) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onSplit, modifier = Modifier.testTag("split_clip_button")) {
@@ -314,6 +459,20 @@ private fun EditWorkspacePanel(
                         Icon(Icons.Rounded.FileCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Duplicate")
+                    }
+                    if (selected.mediaType == TrackType.VIDEO || selected.mediaType == TrackType.IMAGE) {
+                        OutlinedButton(onClick = onReplaceSelectedClipMedia, modifier = Modifier.testTag("replace_clip_media_button")) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Replace Media")
+                        }
+                    }
+                    if (selected.mediaType == TrackType.VIDEO) {
+                        OutlinedButton(onClick = onDetachAudio, modifier = Modifier.testTag("detach_audio_button")) {
+                            Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Detach Audio")
+                        }
                     }
                     OutlinedButton(onClick = onFreezeFrame, modifier = Modifier.testTag("freeze_frame_button")) {
                         Text("Freeze Frame")
@@ -330,14 +489,16 @@ private fun EditWorkspacePanel(
                     }
                 }
 
-                // Precision Trim / Slip / Slide nudge
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { onTrim(250L, 0L) }) { Text("In +250ms") }
-                    TextButton(onClick = { onTrim(0L, -250L) }) { Text("Out -250ms") }
-                    TextButton(onClick = { onTrim(0L, 250L) }) { Text("Out +250ms") }
-                    TextButton(onClick = { onSlip(200L) }) { Text("Slip +200ms") }
-                    TextButton(onClick = { onSlide(-250L) }) { Text("Slide -250ms") }
-                    TextButton(onClick = { onSlide(250L) }) { Text("Slide +250ms") }
+                if (densityMode != WorkspaceDensityMode.BEGINNER) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onTrim(250L, 0L) }) { Text("In +250ms") }
+                        TextButton(onClick = { onTrim(-250L, 0L) }) { Text("In -250ms") }
+                        TextButton(onClick = { onTrim(0L, -250L) }) { Text("Out -250ms") }
+                        TextButton(onClick = { onTrim(0L, 250L) }) { Text("Out +250ms") }
+                        TextButton(onClick = { onSlip(200L) }) { Text("Slip +200ms") }
+                        TextButton(onClick = { onSlide(-250L) }) { Text("Slide -250ms") }
+                        TextButton(onClick = { onSlide(250L) }) { Text("Slide +250ms") }
+                    }
                 }
 
                 Text("Playback Speed (${String.format("%.2f", selected.speed)}x)", style = MaterialTheme.typography.labelLarge)
@@ -354,54 +515,147 @@ private fun EditWorkspacePanel(
                     }
                 }
             }
+        } else if (selected == null) {
+            NoClipSelectedHint("Edit")
         }
 
-        // Kinetic Typography & Captions
-        KairoSectionCard(title = "Text, Titles & Kinetic Captions", subtitle = "Rendered into OpenGL ES OverlayEffect") {
-            OutlinedTextField(
-                value = selected?.textConfig?.text ?: titleInput,
-                onValueChange = { txt ->
-                    titleInput = txt
-                    selected?.textConfig?.let { onUpdateTextConfig(it.copy(text = txt)) }
-                },
-                label = { Text("Title / Caption Copy") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("text_overlay_input"),
-            )
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Slide Up", "Glitch Pop", "Glow Pulse", "Static").forEach { preset ->
-                    FilterChip(
-                        selected = (selected?.textConfig?.animationPreset ?: textAnim) == preset,
-                        onClick = {
-                            textAnim = preset
-                            selected?.textConfig?.let { onUpdateTextConfig(it.copy(animationPreset = preset)) }
-                        },
-                        label = { Text(preset) },
+        if (matchesSection(searchQuery, "bin", "assets", "library", "relink", "sha")) {
+            KairoCollapsibleCard(
+                title = "Project Media Bin (${assets.size})",
+                subtitle = "Search, insert, or relink imported media",
+                initiallyExpanded = assets.isNotEmpty() && selected == null,
+            ) {
+                if (assets.isEmpty()) {
+                    Text("No imported assets yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    OutlinedTextField(
+                        value = binQuery,
+                        onValueChange = { binQuery = it },
+                        placeholder = { Text("Search bin by filename or codec...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("media_bin_search_input"),
                     )
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        folders.forEach { folder ->
+                            FilterChip(selected = binFolder == folder, onClick = { binFolder = folder }, label = { Text(folder) })
+                        }
+                        listOf("Newest", "Name", "Duration").forEach { sortKey ->
+                            FilterChip(selected = binSort == sortKey, onClick = { binSort = sortKey }, label = { Text("Sort: $sortKey") })
+                        }
+                    }
+                    filteredAssets.take(10).forEach { asset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(asset.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val sizeMb = String.format("%.1f MB", asset.sizeBytes / (1024f * 1024f))
+                                val dims = if (asset.width > 0) "${asset.width}×${asset.height} • " else ""
+                                Text(
+                                    "${asset.mediaType} • ${formatTimecode(asset.durationMs, document.targetFps)} • $dims$sizeMb",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (asset.isMissing) LocalKairoColors.current.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (asset.isMissing) {
+                                OutlinedButton(onClick = { onRelinkAssetClick(asset) }) {
+                                    Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Relink")
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { onInsertExistingAsset(asset, false) }) { Text("Insert") }
+                                    if (asset.mediaType != TrackType.AUDIO.name) {
+                                        TextButton(onClick = { onInsertExistingAsset(asset, true) }) { Text("+Overlay") }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        }
+
+        if (matchesSection(searchQuery, "text", "title", "caption", "font", "typography", "3d")) {
+            KairoCollapsibleCard(
+                title = "Text, Titles & Kinetic Captions",
+                subtitle = "Rendered into OpenGL ES OverlayEffect",
+                initiallyExpanded = selected?.textConfig != null,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Switch(
-                        checked = selected?.textConfig?.wordByWordCaptions ?: wordCaptions,
-                        onCheckedChange = { checked ->
-                            wordCaptions = checked
-                            selected?.textConfig?.let { onUpdateTextConfig(it.copy(wordByWordCaptions = checked)) }
-                        },
-                    )
-                    Text("Word-by-Word Captions", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = selected?.textConfig?.text ?: titleInput,
+                    onValueChange = { txt ->
+                        titleInput = txt
+                        selected?.textConfig?.let { onUpdateTextConfig(it.copy(text = txt)) }
+                    },
+                    label = { Text("Title / Caption Copy") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("text_overlay_input"),
+                )
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Slide Up", "Glitch Pop", "Glow Pulse", "Static").forEach { preset ->
+                        FilterChip(
+                            selected = (selected?.textConfig?.animationPreset ?: textAnim) == preset,
+                            onClick = {
+                                textAnim = preset
+                                selected?.textConfig?.let { onUpdateTextConfig(it.copy(animationPreset = preset)) }
+                            },
+                            label = { Text(preset) },
+                        )
+                    }
                 }
-                Button(
-                    onClick = { onAddTextOverlay(titleInput, textAnim, wordCaptions) },
-                    modifier = Modifier.testTag("add_text_overlay_button"),
+                if (selected?.textConfig != null) {
+                    val tc = selected.textConfig
+                    Text("Typeface: ${tc.fontName}", style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Space Grotesk", "Inter", "JetBrains Mono").forEach { fName ->
+                            FilterChip(
+                                selected = tc.fontName == fName,
+                                onClick = { onUpdateTextConfig(tc.copy(fontName = fName)) },
+                                label = { Text(fName) },
+                            )
+                        }
+                    }
+                    Text("Pseudo-3D Extrusion Depth: ${(tc.pseudo3dDepth * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Slider(
+                        value = tc.pseudo3dDepth,
+                        onValueChange = { onUpdateTextConfig(tc.copy(pseudo3dDepth = it)) },
+                        valueRange = 0f..1f,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Title")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Switch(
+                            checked = selected?.textConfig?.wordByWordCaptions ?: wordCaptions,
+                            onCheckedChange = { checked ->
+                                wordCaptions = checked
+                                selected?.textConfig?.let { onUpdateTextConfig(it.copy(wordByWordCaptions = checked)) }
+                            },
+                        )
+                        Text("Word-by-Word", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(
+                        onClick = { onAddTextOverlay(titleInput, textAnim, wordCaptions) },
+                        modifier = Modifier.testTag("add_text_overlay_button"),
+                    ) {
+                        Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add Title")
+                    }
                 }
             }
         }
@@ -411,8 +665,11 @@ private fun EditWorkspacePanel(
 @Composable
 private fun CompositionWorkspacePanel(
     selected: TimelineClip?,
-    onUpdateTransform: (com.example.core.model.ClipTransform) -> Unit,
-    onUpdateMask: (com.example.core.model.MaskConfig) -> Unit,
+    densityMode: WorkspaceDensityMode,
+    searchQuery: String,
+    onUpdateTransform: (ClipTransform) -> Unit,
+    onResetTransform: () -> Unit,
+    onUpdateMask: (MaskConfig) -> Unit,
 ) {
     if (selected == null) {
         NoClipSelectedHint("Composition")
@@ -422,85 +679,99 @@ private fun CompositionWorkspacePanel(
     val mask = selected.mask
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KairoSectionCard(title = "Transform, Crop & Blend", subtitle = selected.title) {
-            Text("Position X (${String.format("%.2f", tr.posX)}) / Y (${String.format("%.2f", tr.posY)})", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Slider(value = tr.posX, onValueChange = { onUpdateTransform(tr.copy(posX = it)) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
-                Slider(value = tr.posY, onValueChange = { onUpdateTransform(tr.copy(posY = it)) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
-            }
-            Text("Scale (${String.format("%.2f", tr.scaleX)}x) • Rotation (${tr.rotationDeg.toInt()}°)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Slider(
-                    value = tr.scaleX,
-                    onValueChange = { onUpdateTransform(tr.copy(scaleX = it, scaleY = it)) },
-                    valueRange = 0.2f..3.0f,
-                    modifier = Modifier.weight(1f),
-                )
-                Slider(
-                    value = tr.rotationDeg,
-                    onValueChange = { onUpdateTransform(tr.copy(rotationDeg = it)) },
-                    valueRange = -180f..180f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Text("Opacity ${(tr.opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-            Slider(value = tr.opacity, onValueChange = { onUpdateTransform(tr.copy(opacity = it)) }, valueRange = 0.05f..1f)
-
-            Text("Blend Mode: ${TimelineEngine.blendModeComposeHint(tr.blendMode)}", style = MaterialTheme.typography.labelLarge)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BlendModeType.entries.forEach { mode ->
-                    FilterChip(
-                        selected = tr.blendMode == mode,
-                        onClick = { onUpdateTransform(tr.copy(blendMode = mode)) },
-                        label = { Text(mode.label) },
+        if (matchesSection(searchQuery, "transform", "position", "scale", "rotation", "opacity", "blend", "crop", "flip")) {
+            KairoCollapsibleCard(
+                title = "Transform, Crop & Blend",
+                subtitle = selected.title,
+                initiallyExpanded = true,
+                onReset = onResetTransform,
+            ) {
+                Text("Position X (${String.format("%.2f", tr.posX)}) / Y (${String.format("%.2f", tr.posY)})", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Slider(value = tr.posX, onValueChange = { onUpdateTransform(tr.copy(posX = it)) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
+                    Slider(value = tr.posY, onValueChange = { onUpdateTransform(tr.copy(posY = it)) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
+                }
+                Text("Scale (${String.format("%.2f", tr.scaleX)}x) • Rotation (${tr.rotationDeg.toInt()}°)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Slider(
+                        value = tr.scaleX,
+                        onValueChange = { onUpdateTransform(tr.copy(scaleX = it, scaleY = it)) },
+                        valueRange = 0.2f..3.0f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Slider(
+                        value = tr.rotationDeg,
+                        onValueChange = { onUpdateTransform(tr.copy(rotationDeg = it)) },
+                        valueRange = -180f..180f,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = tr.flipHorizontal,
-                    onClick = { onUpdateTransform(tr.copy(flipHorizontal = !tr.flipHorizontal)) },
-                    label = { Text("Flip H") },
-                )
-                FilterChip(
-                    selected = tr.cropLeft > 0f,
-                    onClick = {
-                        val c = if (tr.cropLeft > 0f) 0f else 0.1f
-                        onUpdateTransform(tr.copy(cropLeft = c, cropRight = c, cropTop = c, cropBottom = c))
-                    },
-                    label = { Text("Letterbox Crop") },
-                )
-            }
-        }
+                Text("Opacity ${(tr.opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                Slider(value = tr.opacity, onValueChange = { onUpdateTransform(tr.copy(opacity = it)) }, valueRange = 0.05f..1f)
 
-        KairoSectionCard(title = "Vector Mask & Planar Tracking", subtitle = "Executed on GPU fragment shader") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Enable Masking", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = mask.enabled, onCheckedChange = { onUpdateMask(mask.copy(enabled = it)) })
-            }
-            if (mask.enabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("RECTANGLE", "ELLIPSE", "POLYGON").forEach { shape ->
+                Text("Blend Mode: ${TimelineEngine.blendModeComposeHint(tr.blendMode)}", style = MaterialTheme.typography.labelLarge)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BlendModeType.entries.forEach { mode ->
                         FilterChip(
-                            selected = mask.shape == shape,
-                            onClick = { onUpdateMask(mask.copy(shape = shape)) },
-                            label = { Text(shape) },
+                            selected = tr.blendMode == mode,
+                            onClick = { onUpdateTransform(tr.copy(blendMode = mode)) },
+                            label = { Text(mode.label) },
                         )
                     }
                 }
-                Text("Mask Feather ${(mask.feather * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(value = mask.feather, onValueChange = { onUpdateMask(mask.copy(feather = it)) }, valueRange = 0.01f..0.4f)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = mask.inverted,
-                        onClick = { onUpdateMask(mask.copy(inverted = !mask.inverted)) },
-                        label = { Text("Invert Mask") },
+                        selected = tr.flipHorizontal,
+                        onClick = { onUpdateTransform(tr.copy(flipHorizontal = !tr.flipHorizontal)) },
+                        label = { Text("Flip H") },
                     )
                     FilterChip(
-                        selected = mask.trackMotionPlanar,
-                        onClick = { onUpdateMask(mask.copy(trackMotionPlanar = !mask.trackMotionPlanar)) },
-                        label = { Text("Planar Track Assist") },
+                        selected = tr.cropLeft > 0f,
+                        onClick = {
+                            val c = if (tr.cropLeft > 0f) 0f else 0.1f
+                            onUpdateTransform(tr.copy(cropLeft = c, cropRight = c, cropTop = c, cropBottom = c))
+                        },
+                        label = { Text("Letterbox Crop") },
                     )
+                }
+            }
+        }
+
+        if ((densityMode != WorkspaceDensityMode.BEGINNER || mask.enabled) && matchesSection(searchQuery, "mask", "feather", "track", "matte")) {
+            KairoCollapsibleCard(
+                title = "Vector Mask & Planar Tracking",
+                subtitle = "Executed on GPU fragment shader",
+                initiallyExpanded = mask.enabled,
+                onReset = { onUpdateMask(MaskConfig()) },
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Enable Masking", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = mask.enabled, onCheckedChange = { onUpdateMask(mask.copy(enabled = it)) })
+                }
+                if (mask.enabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("RECTANGLE", "ELLIPSE", "POLYGON").forEach { shape ->
+                            FilterChip(
+                                selected = mask.shape == shape,
+                                onClick = { onUpdateMask(mask.copy(shape = shape)) },
+                                label = { Text(shape) },
+                            )
+                        }
+                    }
+                    Text("Mask Feather ${(mask.feather * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Slider(value = mask.feather, onValueChange = { onUpdateMask(mask.copy(feather = it)) }, valueRange = 0.01f..0.4f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = mask.inverted,
+                            onClick = { onUpdateMask(mask.copy(inverted = !mask.inverted)) },
+                            label = { Text("Invert Mask") },
+                        )
+                        FilterChip(
+                            selected = mask.trackMotionPlanar,
+                            onClick = { onUpdateMask(mask.copy(trackMotionPlanar = !mask.trackMotionPlanar)) },
+                            label = { Text("Planar Track Assist") },
+                        )
+                    }
                 }
             }
         }
@@ -510,9 +781,21 @@ private fun CompositionWorkspacePanel(
 @Composable
 private fun EffectsWorkspacePanel(
     selected: TimelineClip?,
+    selectedCount: Int,
+    soloEffectId: String?,
+    copiedEffectStack: List<EffectNode>,
     presets: List<UserPresetEntity>,
+    densityMode: WorkspaceDensityMode,
+    searchQuery: String,
     onAddOrUpdateEffect: (EffectNode) -> Unit,
+    onApplyEffectToSelectedClips: (EffectNode) -> Unit,
     onRemoveEffect: (String) -> Unit,
+    onMoveEffect: (String, Int) -> Unit,
+    onResetEffect: (String) -> Unit,
+    onToggleSoloEffect: (String) -> Unit,
+    onCopyEffectStack: () -> Unit,
+    onPasteEffectStack: () -> Unit,
+    onAddAdjustmentLayer: () -> Unit,
     onSetTransition: (String, Long) -> Unit,
     onSaveEffectsPreset: (String) -> Unit,
     onApplyUserPreset: (UserPresetEntity) -> Unit,
@@ -522,100 +805,195 @@ private fun EffectsWorkspacePanel(
         return
     }
     var selectedCategory by remember { mutableStateOf(EffectCategory.GLOW_LIGHT) }
+    var shaderSearch by remember { mutableStateOf("") }
     var presetName by remember { mutableStateOf("AMV Glow Stack") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KairoSectionCard(
-            title = "Active Shader Stack (${selected.effects.size})",
-            subtitle = "Real OpenGL ES GLSL shaders attached to ${selected.title}",
-        ) {
-            if (selected.effects.isEmpty()) {
-                Text("No effects attached yet. Add a shader node below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                selected.effects.forEach { fx ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${fx.type.displayName} (${(fx.intensity * 100).toInt()}%)", style = MaterialTheme.typography.titleSmall)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(
-                                    checked = fx.enabled,
-                                    onCheckedChange = { onAddOrUpdateEffect(fx.copy(enabled = it)) },
-                                )
-                                IconButton(onClick = { onRemoveEffect(fx.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove effect")
-                                }
-                            }
-                        }
-                        Slider(
-                            value = fx.intensity,
-                            onValueChange = { onAddOrUpdateEffect(fx.copy(intensity = it)) },
-                            valueRange = 0f..1f,
-                        )
+        if (matchesSection(searchQuery, "stack", "shader", "effect", "solo", "reorder", "preset", "adjustment")) {
+            KairoCollapsibleCard(
+                title = "Active Shader Stack (${selected.effects.size})",
+                subtitle = if (selected.mediaType == TrackType.EFFECT) "Adjustment Layer — applies globally below" else "OpenGL ES GLSL stack on ${selected.title}",
+                initiallyExpanded = true,
+            ) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = onAddAdjustmentLayer, modifier = Modifier.testTag("add_adjustment_layer_button")) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("+ Adjustment")
+                    }
+                    OutlinedButton(onClick = onCopyEffectStack, enabled = selected.effects.isNotEmpty()) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy FX")
+                    }
+                    OutlinedButton(onClick = onPasteEffectStack, enabled = copiedEffectStack.isNotEmpty()) {
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Paste (${copiedEffectStack.size})")
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = presetName,
-                        onValueChange = { presetName = it },
-                        label = { Text("Save Preset Name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = { onSaveEffectsPreset(presetName) }) {
-                        Text("Save Stack")
+                if (selected.effects.isEmpty()) {
+                    Text("No shaders attached yet. Browse the Shader Library below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    selected.effects.forEachIndexed { idx, fx ->
+                        val isSolo = soloEffectId == fx.id
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "${fx.type.displayName} (${(fx.intensity * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        selected = isSolo,
+                                        onClick = { onToggleSoloEffect(fx.id) },
+                                        label = { Text("Solo") },
+                                    )
+                                    IconButton(onClick = { onMoveEffect(fx.id, -1) }, enabled = idx > 0) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move shader up", modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = { onMoveEffect(fx.id, 1) }, enabled = idx < selected.effects.lastIndex) {
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move shader down", modifier = Modifier.size(17.dp))
+                                    }
+                                    IconButton(onClick = { onResetEffect(fx.id) }) {
+                                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset shader", modifier = Modifier.size(17.dp))
+                                    }
+                                    Switch(
+                                        checked = fx.enabled,
+                                        onCheckedChange = { onAddOrUpdateEffect(fx.copy(enabled = it)) },
+                                    )
+                                    IconButton(onClick = { onRemoveEffect(fx.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove effect")
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = fx.intensity,
+                                onValueChange = { onAddOrUpdateEffect(fx.copy(intensity = it)) },
+                                valueRange = 0f..1f,
+                            )
+                            if (densityMode != WorkspaceDensityMode.BEGINNER) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${fx.type.paramALabel}: ${(fx.paramA * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                        Slider(
+                                            value = fx.paramA,
+                                            onValueChange = { onAddOrUpdateEffect(fx.copy(paramA = it)) },
+                                            valueRange = 0f..1f,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${fx.type.paramBLabel}: ${(fx.paramB * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                        Slider(
+                                            value = fx.paramB,
+                                            onValueChange = { onAddOrUpdateEffect(fx.copy(paramB = it)) },
+                                            valueRange = 0f..1f,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedCount > 1 && selected.effects.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { onApplyEffectToSelectedClips(selected.effects.first()) },
+                            modifier = Modifier.fillMaxWidth().testTag("bulk_apply_fx_button"),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Apply '${selected.effects.first().type.displayName}' to All $selectedCount Clips")
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = presetName,
+                            onValueChange = { presetName = it },
+                            label = { Text("Save Preset Name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(onClick = { onSaveEffectsPreset(presetName) }) {
+                            Text("Save")
+                        }
                     }
                 }
             }
         }
 
-        KairoSectionCard(title = "Add Shader Node & Transitions", subtitle = "Media3 GlEffect pipeline") {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EffectCategory.entries.forEach { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat,
-                        onClick = { selectedCategory = cat },
-                        label = { Text(cat.label) },
-                    )
-                }
-            }
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EffectType.entries.filter { it.category == selectedCategory }.forEach { fxType ->
-                    OutlinedButton(
-                        onClick = { onAddOrUpdateEffect(EffectNode(type = fxType, intensity = fxType.defaultIntensity)) },
-                        modifier = Modifier.testTag("add_fx_${fxType.name}"),
-                    ) {
-                        Text("+ ${fxType.displayName}")
+        if (matchesSection(searchQuery, "add", "library", "shader", "transition", "flare", "halation", "scanlines", "pixel", "halftone", "ripple", "echo")) {
+            KairoCollapsibleCard(
+                title = "Shader Browser & Transitions (${EffectType.entries.size} Shaders)",
+                subtitle = "Media3 OpenGL ES fragment pipeline",
+                initiallyExpanded = true,
+            ) {
+                OutlinedTextField(
+                    value = shaderSearch,
+                    onValueChange = { shaderSearch = it },
+                    placeholder = { Text("Search shaders (Lens Flare, Halation, Pixel Sort, Manga)...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EffectCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.label) },
+                        )
                     }
                 }
-            }
-
-            Text("Entry Transition (${selected.transitionInName})", style = MaterialTheme.typography.labelLarge)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("None", "Flash White", "Whip Zoom", "Glitch Cut", "Luma Wipe").forEach { tr ->
-                    FilterChip(
-                        selected = selected.transitionInName == tr,
-                        onClick = { onSetTransition(tr, 450L) },
-                        label = { Text(tr) },
-                    )
+                val effectiveQuery = shaderSearch.ifBlank { if (searchQuery in listOf("flare", "halation", "scanlines", "pixel", "halftone", "ripple", "echo")) searchQuery else "" }
+                val matchingFx = EffectType.entries.filter { fx ->
+                    if (effectiveQuery.isNotBlank()) fx.displayName.contains(effectiveQuery, ignoreCase = true)
+                    else fx.category == selectedCategory
                 }
-            }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    matchingFx.forEach { fxType ->
+                        OutlinedButton(
+                            onClick = {
+                                val node = EffectNode(type = fxType, intensity = fxType.defaultIntensity)
+                                if (selectedCount > 1) onApplyEffectToSelectedClips(node) else onAddOrUpdateEffect(node)
+                            },
+                            modifier = Modifier.testTag("add_fx_${fxType.name}"),
+                        ) {
+                            Text("+ ${fxType.displayName}")
+                        }
+                    }
+                }
 
-            if (presets.isNotEmpty()) {
-                Text("Apply Saved Preset / LUT", style = MaterialTheme.typography.labelLarge)
+                Text("Entry Transition (${selected.transitionInName})", style = MaterialTheme.typography.labelLarge)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { preset ->
-                        FilterChip(selected = false, onClick = { onApplyUserPreset(preset) }, label = { Text(preset.name) })
+                    listOf("None", "Flash White", "Whip Zoom", "Glitch Cut", "Luma Wipe").forEach { tr ->
+                        FilterChip(
+                            selected = selected.transitionInName == tr,
+                            onClick = { onSetTransition(tr, 450L) },
+                            label = { Text(tr) },
+                        )
+                    }
+                }
+
+                val fxPresets = presets.filter { it.category != "ANIMATION_BLUEPRINT" }
+                if (fxPresets.isNotEmpty()) {
+                    Text("Saved Presets & LUTs", style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        fxPresets.forEach { preset ->
+                            FilterChip(selected = false, onClick = { onApplyUserPreset(preset) }, label = { Text(preset.name) })
+                        }
                     }
                 }
             }
@@ -627,7 +1005,19 @@ private fun EffectsWorkspacePanel(
 private fun MotionWorkspacePanel(
     selected: TimelineClip?,
     playheadMs: Long,
+    copiedKeyframes: List<KeyframePoint>,
+    presets: List<UserPresetEntity>,
+    densityMode: WorkspaceDensityMode,
+    searchQuery: String,
     onAddKeyframe: (KeyframeProperty, Float, InterpolationMode) -> Unit,
+    onDeleteKeyframe: (String) -> Unit,
+    onUpdateKeyframeHandles: (String, Float, Float) -> Unit,
+    onCopyKeyframes: () -> Unit,
+    onPasteKeyframes: () -> Unit,
+    onSaveAnimationBlueprint: (String) -> Unit,
+    onApplyUserPreset: (UserPresetEntity) -> Unit,
+    onUpdateSpeedRampPoints: (List<SpeedRampPoint>) -> Unit,
+    onApplySpeedRamp: (String) -> Unit,
 ) {
     if (selected == null) {
         NoClipSelectedHint("Motion")
@@ -635,310 +1025,288 @@ private fun MotionWorkspacePanel(
     }
     var activeProp by remember { mutableStateOf(KeyframeProperty.SCALE) }
     var interp by remember { mutableStateOf(InterpolationMode.BEZIER) }
-    var keyVal by remember { mutableStateOf(1.25f) }
+    var graphMode by remember { mutableStateOf("Value") } // "Value" or "Speed"
+    var blueprintName by remember { mutableStateOf("Hero Pop Motion") }
+    var keyVal by remember(activeProp) {
+        mutableStateOf(
+            when (activeProp) {
+                KeyframeProperty.SCALE, KeyframeProperty.OPACITY -> 1.0f
+                else -> 0f
+            }
+        )
+    }
     val propPoints = remember(selected.keyframes, activeProp) {
         selected.keyframes.filter { it.property == activeProp }.sortedBy { it.timeOffsetMs }
     }
-
-    KairoSectionCard(
-        title = "Keyframe & Bezier Motion Graph",
-        subtitle = "${selected.keyframes.size} keyframe(s) on ${selected.title}",
-    ) {
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyframeProperty.entries.forEach { prop ->
-                FilterChip(
-                    selected = activeProp == prop,
-                    onClick = { activeProp = prop },
-                    label = { Text(prop.label) },
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            InterpolationMode.entries.forEach { mode ->
-                FilterChip(selected = interp == mode, onClick = { interp = mode }, label = { Text(mode.label) })
-            }
-        }
-        Text("Value at Playhead: ${String.format("%.2f", keyVal)} ${activeProp.unit}", style = MaterialTheme.typography.labelLarge)
-        Slider(
-            value = keyVal,
-            onValueChange = { keyVal = it },
-            valueRange = when (activeProp) {
-                KeyframeProperty.ROTATION -> -180f..180f
-                KeyframeProperty.SCALE -> 0.3f..3.0f
-                else -> -1f..1.5f
-            },
-        )
-        Button(
-            onClick = { onAddKeyframe(activeProp, keyVal, interp) },
-            modifier = Modifier.fillMaxWidth().testTag("add_keyframe_button"),
-        ) {
-            Text("◆ Set Keyframe at Playhead (${(playheadMs - selected.startTimeMs).coerceAtLeast(0L)}ms)")
-        }
-
-        // Bezier Curve Visualizer Canvas
-        val curveColor = MaterialTheme.colorScheme.secondary
-        val dotColor = MaterialTheme.colorScheme.primary
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(110.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(Color(0xFF12141A))
-                .padding(8.dp),
-        ) {
-            val dur = selected.durationMs.coerceAtLeast(1L).toFloat()
-            val path = Path()
-            val steps = 40
-            for (i in 0..steps) {
-                val frac = i / steps.toFloat()
-                val tMs = (frac * dur).toLong()
-                val evaluated = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, tMs, 1f)
-                val normY = (1f - ((evaluated + 1f) / 4f).coerceIn(0.05f, 0.95f)) * size.height
-                val x = frac * size.width
-                if (i == 0) path.moveTo(x, normY) else path.lineTo(x, normY)
-            }
-            drawPath(path, color = curveColor, style = Stroke(width = 4f))
-            propPoints.forEach { pt ->
-                val x = (pt.timeOffsetMs / dur).coerceIn(0f, 1f) * size.width
-                val y = (1f - ((pt.value + 1f) / 4f).coerceIn(0.05f, 0.95f)) * size.height
-                drawCircle(color = dotColor, radius = 8f, center = Offset(x, y))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AudioWorkspacePanel(
-    document: TimelineProjectDocument,
-    selected: TimelineClip?,
-    voiceoverState: VoiceoverState,
-    onUpdateAudioMix: (com.example.core.model.AudioMixConfig) -> Unit,
-    onGenerateBeatGrid: (Float) -> Unit,
-    onAddBeatPin: () -> Unit,
-    onStartVoiceover: () -> Unit,
-    onStopVoiceoverInsert: () -> Unit,
-) {
-    val context = LocalContext.current
-    var micDeniedMessage by remember { mutableStateOf<String?>(null) }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            micDeniedMessage = null
-            onStartVoiceover()
-        } else {
-            micDeniedMessage = "Microphone permission denied. Enable RECORD_AUDIO in system settings to capture voiceover."
-        }
-    }
-    var bpm by remember(document.bpm) { mutableStateOf(document.bpm) }
+    val animationBlueprints = remember(presets) { presets.filter { it.category == "ANIMATION_BLUEPRINT" } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KairoSectionCard(title = "Voiceover Studio (AudioRecord PCM -> WAV)", subtitle = "Hardware mic capture with live level meter") {
-            LinearProgressIndicator(
-                progress = { voiceoverState.levelNormalized.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            )
-            micDeniedMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.warning) }
-            voiceoverState.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!voiceoverState.isRecording) {
-                    Button(
-                        onClick = {
-                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            if (granted) onStartVoiceover() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        },
-                        modifier = Modifier.weight(1f).testTag("start_voiceover_button"),
-                    ) {
-                        Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Record Voiceover")
-                    }
-                } else {
-                    Button(
-                        onClick = onStopVoiceoverInsert,
-                        colors = ButtonDefaults.buttonColors(containerColor = LocalKairoColors.current.error),
-                        modifier = Modifier.weight(1f).testTag("stop_voiceover_button"),
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Stop & Insert (${voiceoverState.elapsedMs / 1000}s)")
+        if (matchesSection(searchQuery, "keyframe", "bezier", "graph", "value", "speed", "motion", "ease")) {
+            KairoCollapsibleCard(
+                title = "Keyframe Value / Speed Graph",
+                subtitle = "${selected.keyframes.size} keyframe(s) on ${selected.title}",
+                initiallyExpanded = true,
+            ) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KeyframeProperty.entries.forEach { prop ->
+                        FilterChip(
+                            selected = activeProp == prop,
+                            onClick = { activeProp = prop },
+                            label = { Text(prop.label) },
+                        )
                     }
                 }
-            }
-        }
-
-        KairoSectionCard(title = "Beat Grid & Rhythm Sync", subtitle = "${document.markers.count { it.isBeatMarker }} beat markers") {
-            Text("Project Tempo: ${bpm.toInt()} BPM", style = MaterialTheme.typography.labelLarge)
-            Slider(value = bpm, onValueChange = { bpm = it }, valueRange = 60f..200f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onGenerateBeatGrid(bpm) }, modifier = Modifier.weight(1f).testTag("generate_beat_grid_button")) {
-                    Text("Generate Beat Grid")
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InterpolationMode.entries.forEach { mode ->
+                            FilterChip(selected = interp == mode, onClick = { interp = mode }, label = { Text(mode.label) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Value", "Speed").forEach { gm ->
+                            FilterChip(
+                                selected = graphMode == gm,
+                                onClick = { graphMode = gm },
+                                label = { Text(gm) },
+                                modifier = Modifier.testTag("motion_graph_mode_$gm"),
+                            )
+                        }
+                    }
                 }
-                OutlinedButton(onClick = onAddBeatPin, modifier = Modifier.weight(1f).testTag("pin_beat_at_playhead_button")) {
-                    Text("Pin Beat Here")
-                }
-            }
-        }
-
-        if (selected != null) {
-            val mix = selected.audioMix
-            KairoSectionCard(title = "5-Band DSP EQ & Gain: ${selected.title}", subtitle = "Processed via KairoDspAudioProcessor") {
-                Text("Gain ${(mix.volume * 100).toInt()}% • Fade In ${mix.fadeInMs}ms / Out ${mix.fadeOutMs}ms", style = MaterialTheme.typography.labelLarge)
-                Slider(value = mix.volume, onValueChange = { onUpdateAudioMix(mix.copy(volume = it)) }, valueRange = 0f..2f)
-                Text("60Hz (${mix.eq60HzDb.toInt()}dB) • 1kHz (${mix.eq1kHzDb.toInt()}dB) • 12kHz (${mix.eq12kHzDb.toInt()}dB)", style = MaterialTheme.typography.labelSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Slider(value = mix.eq60HzDb, onValueChange = { onUpdateAudioMix(mix.copy(eq60HzDb = it)) }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
-                    Slider(value = mix.eq1kHzDb, onValueChange = { onUpdateAudioMix(mix.copy(eq1kHzDb = it)) }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
-                    Slider(value = mix.eq12kHzDb, onValueChange = { onUpdateAudioMix(mix.copy(eq12kHzDb = it)) }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
+                Text("Value at Playhead: ${String.format("%.2f", keyVal)} ${activeProp.unit}", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = keyVal,
+                    onValueChange = { keyVal = it },
+                    valueRange = when (activeProp) {
+                        KeyframeProperty.ROTATION -> -180f..180f
+                        KeyframeProperty.SCALE -> 0.3f..3.0f
+                        KeyframeProperty.OPACITY, KeyframeProperty.EFFECT_INTENSITY -> 0f..1f
+                        KeyframeProperty.VOLUME -> 0f..2f
+                        else -> -1f..1f
+                    },
+                )
+                Button(
+                    onClick = { onAddKeyframe(activeProp, keyVal, interp) },
+                    modifier = Modifier.fillMaxWidth().testTag("add_keyframe_button"),
+                ) {
+                    Text("◆ Set Keyframe (${(playheadMs - selected.startTimeMs).coerceAtLeast(0L)}ms)")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mix.duckingTargetTrackId != null,
-                        onClick = {
-                            onUpdateAudioMix(mix.copy(duckingTargetTrackId = if (mix.duckingTargetTrackId == null) "track_a1" else null))
-                        },
-                        label = { Text("Auto-Duck BGM") },
-                    )
-                    FilterChip(
-                        selected = mix.noiseGateThreshold > 0.05f,
-                        onClick = {
-                            onUpdateAudioMix(mix.copy(noiseGateThreshold = if (mix.noiseGateThreshold > 0.05f) 0.01f else 0.08f))
-                        },
-                        label = { Text("Noise Gate") },
-                    )
+                    OutlinedButton(
+                        onClick = onCopyKeyframes,
+                        enabled = selected.keyframes.isNotEmpty(),
+                        modifier = Modifier.weight(1f).testTag("copy_keyframes_button"),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy (${selected.keyframes.size})")
+                    }
+                    OutlinedButton(
+                        onClick = onPasteKeyframes,
+                        enabled = copiedKeyframes.isNotEmpty(),
+                        modifier = Modifier.weight(1f).testTag("paste_keyframes_button"),
+                    ) {
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Paste (${copiedKeyframes.size})")
+                    }
                 }
-            }
-        }
-    }
-}
 
-@Composable
-private fun ColourWorkspacePanel(
-    selected: TimelineClip?,
-    onUpdateColourGrade: (ColourGradeConfig) -> Unit,
-) {
-    if (selected == null) {
-        NoClipSelectedHint("Colour")
-        return
-    }
-    val g = selected.colourGrade
-    KairoSectionCard(title = "Colour Grading & LUTs", subtitle = "OpenGL ES Matrix & Curve • Active LUT: ${g.lutName}") {
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "None" to ColourGradeConfig(lutName = "None"),
-                "Icy Graphite" to ColourGradeConfig(contrast = 1.18f, saturation = 0.88f, temperature = -0.35f, lutName = "Icy Graphite"),
-                "Cyber Neon" to ColourGradeConfig(contrast = 1.25f, saturation = 1.4f, tint = 0.3f, vibrance = 0.4f, lutName = "Cyber Neon"),
-                "Golden Film" to ColourGradeConfig(contrast = 1.12f, temperature = 0.38f, shadows = -0.1f, lutName = "Golden Film"),
-                "Monochrome Ink" to ColourGradeConfig(contrast = 1.35f, saturation = 0.0f, lutName = "Monochrome Ink"),
-            ).forEach { (name, preset) ->
-                FilterChip(
-                    selected = g.lutName == name,
-                    onClick = { onUpdateColourGrade(preset) },
-                    label = { Text(name) },
-                )
-            }
-        }
-        Text("Exposure (${String.format("%.2f", g.exposure)})", style = MaterialTheme.typography.labelLarge)
-        Slider(value = g.exposure, onValueChange = { onUpdateColourGrade(g.copy(exposure = it)) }, valueRange = -1f..1f)
-        Text("Contrast (${String.format("%.2f", g.contrast)})", style = MaterialTheme.typography.labelLarge)
-        Slider(value = g.contrast, onValueChange = { onUpdateColourGrade(g.copy(contrast = it)) }, valueRange = 0.5f..1.8f)
-        Text("Saturation (${String.format("%.2f", g.saturation)})", style = MaterialTheme.typography.labelLarge)
-        Slider(value = g.saturation, onValueChange = { onUpdateColourGrade(g.copy(saturation = it)) }, valueRange = 0f..2f)
-        Text("Temperature (${String.format("%.2f", g.temperature)})", style = MaterialTheme.typography.labelLarge)
-        Slider(value = g.temperature, onValueChange = { onUpdateColourGrade(g.copy(temperature = it)) }, valueRange = -1f..1f)
-    }
-}
+                // Dual Value / Speed Curve Visualizer Canvas
+                val curveColor = MaterialTheme.colorScheme.secondary
+                val dotColor = MaterialTheme.colorScheme.primary
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(Color(0xFF12141A))
+                        .padding(8.dp),
+                ) {
+                    val dur = selected.durationMs.coerceAtLeast(1L).toFloat()
+                    val path = Path()
+                    val steps = 40
+                    var prevVal = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, 0L, 1f)
+                    for (i in 0..steps) {
+                        val frac = i / steps.toFloat()
+                        val tMs = (frac * dur).toLong()
+                        val evaluated = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, tMs, 1f)
+                        val plotted = if (graphMode == "Value") {
+                            ((evaluated + 1f) / 4f).coerceIn(0.05f, 0.95f)
+                        } else {
+                            val derivative = abs(evaluated - prevVal) * 6f
+                            derivative.coerceIn(0.06f, 0.94f)
+                        }
+                        prevVal = evaluated
+                        val y = (1f - plotted) * size.height
+                        val x = frac * size.width
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color = curveColor, style = Stroke(width = 4f))
+                    if (graphMode == "Value") {
+                        propPoints.forEach { pt ->
+                            val x = (pt.timeOffsetMs / dur).coerceIn(0f, 1f) * size.width
+                            val y = (1f - ((pt.value + 1f) / 4f).coerceIn(0.05f, 0.95f)) * size.height
+                            drawCircle(color = dotColor, radius = 8f, center = Offset(x, y))
+                        }
+                    }
+                }
 
-@Composable
-private fun ExportWorkspacePanel(
-    document: TimelineProjectDocument,
-    settings: ExportSettings,
-    exportJobs: List<ExportJobEntity>,
-    capabilities: DeviceCapabilitiesSnapshot,
-    onUpdateSettings: (ExportSettings) -> Unit,
-    onStartExport: () -> Unit,
-    onCancelExport: (String) -> Unit,
-) {
-    val estMb = (((document.totalDurationMs / 1000.0) * settings.bitrateMbps) / 8.0).toLong().coerceAtLeast(2L)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KairoSectionCard(
-            title = "Media3 Transformer Export",
-            subtitle = "Est. ~${estMb} MB • Free Disk ${capabilities.freeStorageMb} MB",
-        ) {
-            Text("Resolution", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExportResolution.entries.forEach { res ->
-                    FilterChip(
-                        selected = settings.resolution == res,
-                        onClick = { onUpdateSettings(settings.copy(resolution = res)) },
-                        label = { Text(res.label) },
-                    )
-                }
-            }
-            Text("Codec & Frame Rate", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExportCodec.entries.forEach { codec ->
-                    FilterChip(
-                        selected = settings.codec == codec,
-                        onClick = { onUpdateSettings(settings.copy(codec = codec)) },
-                        label = { Text(codec.label) },
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(24, 30, 60).forEach { fps ->
-                    FilterChip(
-                        selected = settings.fps == fps,
-                        onClick = { onUpdateSettings(settings.copy(fps = fps)) },
-                        label = { Text("${fps}fps") },
-                    )
-                }
-            }
-            Text("Bitrate: ${settings.bitrateMbps.toInt()} Mbps", style = MaterialTheme.typography.labelLarge)
-            Slider(
-                value = settings.bitrateMbps,
-                onValueChange = { onUpdateSettings(settings.copy(bitrateMbps = it)) },
-                valueRange = 4f..35f,
-            )
-            Button(
-                onClick = onStartExport,
-                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("start_export_button"),
-            ) {
-                Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Render & Save MP4 to Movies/KAIRO")
-            }
-        }
-
-        if (exportJobs.isNotEmpty()) {
-            KairoSectionCard(title = "Export Queue", subtitle = "${exportJobs.size} job(s)") {
-                exportJobs.take(5).forEach { job ->
+                // Keyframe Points + Quick Curve Presets
+                propPoints.forEach { pt ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.small)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(8.dp),
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${job.projectTitle} (${job.resolutionLabel})", style = MaterialTheme.typography.titleSmall)
-                            if (job.status == "RUNNING" || job.status == "QUEUED") {
-                                TextButton(onClick = { onCancelExport(job.id) }) { Text("Cancel") }
-                            } else {
-                                KairoMetricBadge(
-                                    label = if (job.validatedPlayable) "VERIFIED MP4" else job.status,
-                                    accent = if (job.status == "COMPLETED") LocalKairoColors.current.success else LocalKairoColors.current.warning,
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "◆ ${pt.timeOffsetMs}ms -> ${String.format("%.2f", pt.value)} (${pt.interpolation.label})",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            IconButton(onClick = { onDeleteKeyframe(pt.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete keyframe", modifier = Modifier.size(16.dp))
                             }
                         }
-                        if (job.status == "RUNNING") {
-                            LinearProgressIndicator(progress = { (job.progressPercent / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                        }
-                        job.errorMessage?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.error)
+                        if (pt.interpolation == InterpolationMode.BEZIER && densityMode != WorkspaceDensityMode.BEGINNER) {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.1f, 0.9f) }, label = { Text("Ease In-Out") })
+                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.05f, 0.98f) }, label = { Text("Snap Pop") })
+                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.35f, 0.95f) }, label = { Text("Smooth Glide") })
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Ease In Y (${String.format("%.2f", pt.handleInY)})", style = MaterialTheme.typography.labelSmall)
+                                    Slider(
+                                        value = pt.handleInY,
+                                        onValueChange = { onUpdateKeyframeHandles(pt.id, it, pt.handleOutY) },
+                                        valueRange = 0f..1f,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Ease Out Y (${String.format("%.2f", pt.handleOutY)})", style = MaterialTheme.typography.labelSmall)
+                                    Slider(
+                                        value = pt.handleOutY,
+                                        onValueChange = { onUpdateKeyframeHandles(pt.id, pt.handleInY, it) },
+                                        valueRange = 0f..1f,
+                                    )
+                                }
+                            }
                         }
                     }
+                }
+            }
+        }
+
+        // Animation Blueprints (Save & Apply Complete Motion Systems)
+        if (matchesSection(searchQuery, "blueprint", "motion", "template", "save", "apply")) {
+            KairoCollapsibleCard(
+                title = "Animation Blueprints (${animationBlueprints.size})",
+                subtitle = "Save & apply keyframes + transform + velocity curves cleanly",
+                initiallyExpanded = false,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = blueprintName,
+                        onValueChange = { blueprintName = it },
+                        label = { Text("Blueprint Name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { onSaveAnimationBlueprint(blueprintName) },
+                        modifier = Modifier.testTag("save_animation_blueprint_button"),
+                    ) {
+                        Text("Save")
+                    }
+                }
+                if (animationBlueprints.isEmpty()) {
+                    Text("No saved blueprints yet. Keyframe transform/motion above and save it as a reusable blueprint.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        animationBlueprints.forEach { bp ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onApplyUserPreset(bp) },
+                                label = { Text("Apply: ${bp.name}") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (matchesSection(searchQuery, "speed", "ramp", "velocity")) {
+            val rampPoints = remember(selected.speedRamp) {
+                selected.speedRamp.ifEmpty {
+                    listOf(
+                        SpeedRampPoint(0f, selected.speed),
+                        SpeedRampPoint(0.5f, selected.speed),
+                        SpeedRampPoint(1f, selected.speed),
+                    )
+                }
+            }
+            KairoCollapsibleCard(
+                title = "Speed Ramp Velocity Graph",
+                subtitle = "Custom non-linear speed curve (${rampPoints.size} control points)",
+                initiallyExpanded = selected.speedRamp.isNotEmpty(),
+            ) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AMV Hero", "Flash Bullet", "Ramp Out").forEach { preset ->
+                        FilterChip(selected = false, onClick = { onApplySpeedRamp(preset) }, label = { Text(preset) })
+                    }
+                    FilterChip(
+                        selected = selected.speedRamp.isEmpty() && selected.speed == 1f,
+                        onClick = { onUpdateSpeedRampPoints(listOf(SpeedRampPoint(0f, 1f), SpeedRampPoint(0.5f, 1f), SpeedRampPoint(1f, 1f))) },
+                        label = { Text("Flat 1.0x") },
+                    )
+                }
+
+                val rampLineColor = MaterialTheme.colorScheme.primary
+                val rampDotColor = MaterialTheme.colorScheme.secondary
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(Color(0xFF12141A))
+                        .padding(8.dp),
+                ) {
+                    val sorted = rampPoints.sortedBy { it.timeFraction }
+                    val path = Path()
+                    sorted.forEachIndexed { idx, pt ->
+                        val x = pt.timeFraction.coerceIn(0f, 1f) * size.width
+                        val y = (1f - ((pt.speedMultiplier - 0.2f) / 3.8f).coerceIn(0.05f, 0.95f)) * size.height
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color = rampLineColor, style = Stroke(width = 4f))
+                    sorted.forEach { pt ->
+                        val x = pt.timeFraction.coerceIn(0f, 1f) * size.width
+                        val y = (1f - ((pt.speedMultiplier - 0.2f) / 3.8f).coerceIn(0.05f, 0.95f)) * size.height
+                        drawCircle(color = rampDotColor, radius = 7f, center = Offset(x, y))
+                    }
+                }
+
+                rampPoints.take(4).forEachIndexed { idx, pt ->
+                    Text(
+                        "Node ${idx + 1} @ ${(pt.timeFraction * 100).toInt()}%: ${String.format("%.2fx", pt.speedMultiplier)}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Slider(
+                        value = pt.speedMultiplier,
+                        onValueChange = { nextMul ->
+                            val updated = rampPoints.toMutableList()
+                            updated[idx] = pt.copy(speedMultiplier = nextMul)
+                            onUpdateSpeedRampPoints(updated)
+                        },
+                        valueRange = 0.25f..3.5f,
+                    )
                 }
             }
         }

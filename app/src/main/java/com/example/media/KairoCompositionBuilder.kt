@@ -55,6 +55,12 @@ class KairoCompositionBuilder(private val context: Context) {
         val textClips = doc.clips
             .filter { it.trackId in visibleTracks && it.mediaType == TrackType.TEXT && it.textConfig != null }
 
+        val adjustmentClips = doc.clips
+            .filter {
+                val trk = visibleTracks[it.trackId]
+                trk != null && it.mediaType == TrackType.EFFECT && (soloTrackIds.isEmpty() || trk.id in soloTrackIds)
+            }
+
         val audioClips = doc.clips
             .filter {
                 val track = visibleTracks[it.trackId]
@@ -75,17 +81,25 @@ class KairoCompositionBuilder(private val context: Context) {
                     it.startTimeMs + it.durationMs > clip.startTimeMs
             }
 
+            val overlappingAdj = adjustmentClips.filter {
+                it.startTimeMs < clip.startTimeMs + clip.durationMs &&
+                    it.startTimeMs + it.durationMs > clip.startTimeMs
+            }
+
             val videoEffects = KairoVideoEffectFactory.buildEffectsForClip(
+                context = context,
                 clip = clip,
                 targetWidth = targetWidth,
                 targetHeight = targetHeight,
                 sideBySideCompare = doc.sideBySideCompare,
                 compareSplitFraction = doc.compareSplitFraction,
+                soloEffectId = doc.soloEffectId,
+                adjustmentLayers = overlappingAdj,
             ).toMutableList()
 
             activeTexts.forEach { txtClip ->
                 txtClip.textConfig?.let { cfg ->
-                    val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(cfg, targetWidth, targetHeight)
+                    val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(context, cfg, targetWidth, targetHeight)
                     videoEffects.add(OverlayEffect(listOf(androidx.media3.effect.BitmapOverlay.createStaticBitmapOverlay(bmp))))
                 }
             }
@@ -133,7 +147,7 @@ class KairoCompositionBuilder(private val context: Context) {
             val durationMs = doc.totalDurationMs.coerceIn(1_000L, 60_000L)
             val canvasEffects = mutableListOf<androidx.media3.common.Effect>()
             textClips.firstOrNull()?.textConfig?.let { cfg ->
-                val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(cfg, targetWidth, targetHeight)
+                val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(context, cfg, targetWidth, targetHeight)
                 canvasEffects.add(OverlayEffect(listOf(androidx.media3.effect.BitmapOverlay.createStaticBitmapOverlay(bmp))))
             }
             canvasEffects.add(Presentation.createForHeight(targetHeight))

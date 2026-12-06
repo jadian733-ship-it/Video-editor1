@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Context
 import com.example.auth.KairoAuthManager
 import com.example.core.diagnostics.DeviceDiagnosticsEngine
 import com.example.data.local.KairoDatabase
@@ -18,6 +19,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class KairoAppContainer(application: Application) {
+    val appContext: Context = application.applicationContext
     val database: KairoDatabase by lazy { KairoDatabase.build(application) }
     val preferencesRepository: KairoPreferencesRepository by lazy { KairoPreferencesRepository(application) }
     val localProjectRepository: LocalProjectRepository by lazy { LocalProjectRepository(database) }

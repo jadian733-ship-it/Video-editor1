@@ -116,6 +116,7 @@ fun KairoAppShell(
     val installedPlugins by mainViewModel.installedPlugins.collectAsStateWithLifecycle()
     val capabilities by mainViewModel.capabilities.collectAsStateWithLifecycle()
     val updaterState by mainViewModel.updaterState.collectAsStateWithLifecycle()
+    val auditLogs by mainViewModel.auditLogs.collectAsStateWithLifecycle()
     val authUser by mainViewModel.authUser.collectAsStateWithLifecycle()
     val bannerMessage by mainViewModel.bannerMessage.collectAsStateWithLifecycle()
 
@@ -153,6 +154,7 @@ fun KairoAppShell(
         currentDestination?.hasRoute<KairoRoute.AmvStudio>() == true
 
     var showCommandPalette by remember { mutableStateOf(false) }
+    var studioPaletteCommands by remember { mutableStateOf<List<PaletteCommand>>(emptyList()) }
 
     val primaryTabs = remember {
         listOf(
@@ -347,10 +349,12 @@ fun KairoAppShell(
                                 presets = presets,
                                 exportJobs = exportJobs,
                                 capabilities = capabilities,
+                                densityMode = preferences.workspaceDensity,
                                 isExpandedWidth = isExpandedStudio,
                                 onRelinkAsset = mainViewModel::relinkMediaAsset,
                                 onCancelExport = mainViewModel::cancelExportJob,
                                 onOpenCommandPalette = { showCommandPalette = true },
+                                onRegisterPaletteCommands = { studioPaletteCommands = it },
                                 onNavigateBack = { navController.popBackStack() },
                                 onStatusToast = mainViewModel::postBanner,
                             )
@@ -369,7 +373,11 @@ fun KairoAppShell(
                                 presets = presets,
                                 exportJobs = exportJobs,
                                 capabilities = capabilities,
+                                densityMode = preferences.workspaceDensity,
+                                onRelinkAsset = mainViewModel::relinkMediaAsset,
                                 onCancelExport = mainViewModel::cancelExportJob,
+                                onOpenCommandPalette = { showCommandPalette = true },
+                                onRegisterPaletteCommands = { studioPaletteCommands = it },
                                 onNavigateBack = { navController.popBackStack() },
                                 onStatusToast = mainViewModel::postBanner,
                             )
@@ -477,6 +485,7 @@ fun KairoAppShell(
                                 preferences = preferences,
                                 capabilities = capabilities,
                                 updaterState = updaterState,
+                                auditLogs = auditLogs,
                                 onSetThemeMode = mainViewModel::setThemeMode,
                                 onSetOrientationPolicy = mainViewModel::setOrientationPolicy,
                                 onSetWorkspaceDensity = mainViewModel::setWorkspaceDensity,
@@ -527,7 +536,7 @@ fun KairoAppShell(
     }
 
     if (showCommandPalette) {
-        val commands = remember(projects) {
+        val globalCommands = remember(projects) {
             listOf(
                 PaletteCommand("new_cut", "Create New Studio Cut", "Project", "Ctrl+N") {
                     mainViewModel.createNewProject("Palette Cut", AspectRatioPreset.RATIO_16_9, 30, false) { id ->
@@ -557,7 +566,10 @@ fun KairoAppShell(
                 },
             )
         }
-        CommandPaletteDialog(commands = commands, onDismiss = { showCommandPalette = false })
+        val combinedCommands = remember(isInEditorRoute, studioPaletteCommands, globalCommands) {
+            if (isInEditorRoute) studioPaletteCommands + globalCommands else globalCommands
+        }
+        CommandPaletteDialog(commands = combinedCommands, onDismiss = { showCommandPalette = false })
     }
 }
 

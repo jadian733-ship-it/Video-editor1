@@ -1,43 +1,67 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,37 +69,63 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
+import com.example.core.model.RenderDoctorReport
+import com.example.core.model.RenderDoctorSeverity
 import com.example.core.model.StudioWorkspace
+import com.example.core.model.TrackHeightTier
 import com.example.core.model.TrackType
+import com.example.core.model.WorkspaceDensityMode
 import com.example.data.local.ExportJobEntity
+import com.example.data.local.MediaAssetEntity
 import com.example.data.local.UserPresetEntity
+import com.example.ui.components.KairoCollapsibleCard
 import com.example.ui.components.KairoMetricBadge
-import com.example.ui.components.KairoSectionCard
+import com.example.ui.components.PaletteCommand
 import com.example.ui.theme.LocalKairoColors
 import com.example.ui.viewmodel.StudioViewModel
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmvStudioScreen(
     viewModel: StudioViewModel,
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onRelinkAsset: (assetId: String, uri: Uri) -> Unit,
     onCancelExport: (String) -> Unit,
+    onOpenCommandPalette: () -> Unit = {},
+    onRegisterPaletteCommands: (List<PaletteCommand>) -> Unit = {},
     onNavigateBack: () -> Unit,
     onStatusToast: (String) -> Unit,
 ) {
-    BackHandler { onNavigateBack() }
-
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val assets by viewModel.assets.collectAsStateWithLifecycle()
+    val filmstripsByUri by viewModel.filmstripsByUri.collectAsStateWithLifecycle()
+    val restorePoints by viewModel.restorePoints.collectAsStateWithLifecycle()
     val voiceoverState by viewModel.voiceoverState.collectAsStateWithLifecycle()
     val composition by viewModel.composition.collectAsStateWithLifecycle()
 
     var multiSelect by remember { mutableStateOf(false) }
-    var bpm by remember(state.document.bpm) { mutableStateOf(state.document.bpm) }
+    var bpm by remember(state.document.bpm) { mutableFloatStateOf(state.document.bpm) }
+    var showBeatDeck by remember { mutableStateOf(false) }
+    var showInspectorSheet by remember { mutableStateOf(false) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var renameTrackTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var relinkTargetAssetId by remember { mutableStateOf<String?>(null) }
+
+    BackHandler {
+        if (showInspectorSheet) {
+            showInspectorSheet = false
+        } else {
+            onNavigateBack()
+        }
+    }
 
     LaunchedEffect(state.statusNotice) {
         val msg = state.statusNotice ?: return@LaunchedEffect
@@ -83,79 +133,251 @@ fun AmvStudioScreen(
         viewModel.clearStatusNotice()
     }
 
-    val visualPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.importMedia(uri)
+    val multiVisualPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val targetRelink = relinkTargetAssetId
+            if (targetRelink != null) {
+                onRelinkAsset(targetRelink, uris.first())
+                relinkTargetAssetId = null
+            } else {
+                viewModel.importMultipleMedia(uris)
+            }
+        }
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.importMedia(uri, TrackType.AUDIO)
+        if (uri != null) {
+            val targetRelink = relinkTargetAssetId
+            if (targetRelink != null) {
+                onRelinkAsset(targetRelink, uri)
+                relinkTargetAssetId = null
+            } else {
+                viewModel.importMedia(uri, TrackType.AUDIO)
+            }
+        }
+    }
+    val replaceVisualLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.replaceSelectedClipMedia(uri)
+    }
+    val replaceAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.replaceSelectedClipMedia(uri)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    val launchVisualImport = {
+        relinkTargetAssetId = null
+        multiVisualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    val launchAudioImport = {
+        relinkTargetAssetId = null
+        audioPicker.launch(arrayOf("audio/*"))
+    }
+    val launchRelinkForAsset: (MediaAssetEntity) -> Unit = { asset ->
+        relinkTargetAssetId = asset.id
+        if (asset.mediaType == TrackType.AUDIO.name) {
+            audioPicker.launch(arrayOf("audio/*"))
+        } else {
+            multiVisualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
+    }
+    val launchReplaceSelectedMedia = {
+        val clip = state.primarySelectedClip
+        if (clip?.mediaType == TrackType.AUDIO) {
+            replaceAudioLauncher.launch(arrayOf("audio/*"))
+        } else {
+            replaceVisualLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
+    }
+
+    val cycleTrackHeight = {
+        val all = TrackHeightTier.entries
+        val next = all[(all.indexOf(state.trackHeightTier) + 1) % all.size]
+        viewModel.setTrackHeightTier(next)
+    }
+
+    LaunchedEffect(bpm, state.primarySelectedClip?.id, state.document.loopEnabled) {
+        onRegisterPaletteCommands(
+            listOf(
+                PaletteCommand("amv_pin_beat", "Pin Beat Marker at Playhead", "AMV • Rhythm", "B") {
+                    viewModel.addBeatMarkerAtPlayhead("Drop")
+                },
+                PaletteCommand("amv_sync_grid", "Generate ${bpm.toInt()} BPM Beat Grid", "AMV • Rhythm", "G") {
+                    viewModel.generateBpmBeatGrid(bpm)
+                },
+                PaletteCommand("amv_manga_flash", "Apply Manga Flash Combo", "AMV • Effects", "1") {
+                    viewModel.applyAmvPreset("Manga Flash")
+                },
+                PaletteCommand("amv_impact_frame", "Apply Impact Frame Combo", "AMV • Effects", "2") {
+                    viewModel.applyAmvPreset("Impact Frame")
+                },
+                PaletteCommand("amv_adj_layer", "Add Adjustment Layer at Playhead", "AMV • Effects", "Alt+L") {
+                    viewModel.addAdjustmentLayerClip()
+                    showInspectorSheet = true
+                },
+                PaletteCommand("amv_normalise", "Normalise Clip Audio (-1 dBFS)", "AMV • Audio", "Alt+N") {
+                    viewModel.normaliseSelectedAudio()
+                },
+                PaletteCommand("amv_export", "Jump to Export & Render Queue", "AMV • Export", "Ctrl+E") {
+                    viewModel.selectWorkspace(StudioWorkspace.EXPORT)
+                    showInspectorSheet = true
+                },
+            ),
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onRegisterPaletteCommands(emptyList()) }
+    }
+
+    val kairoColors = LocalKairoColors.current
+    val doctorReport = state.renderDoctorReport ?: RenderDoctorReport(scorePercent = 100, statusLabel = "Ready", estimatedSizeMb = 0L, issues = emptyList())
+    val doctorIssueCount = doctorReport.issues.size
+    val doctorTint = when {
+        doctorReport.issues.any { it.severity == RenderDoctorSeverity.CRITICAL } -> kairoColors.error
+        doctorReport.issues.any { it.severity == RenderDoctorSeverity.WARNING } -> kairoColors.warning
+        else -> MaterialTheme.colorScheme.secondary
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        // Calm AMV Studio Top Bar
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, kairoColors.borderSubtle),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_back_button"),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_back_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "AMV BEAT WORKSTATION",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${state.document.bpm.toInt()} BPM • ${state.document.markers.count { it.isBeatMarker }} beats",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Column {
-                    Text("AMV BEAT WORKSTATION", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${state.document.bpm.toInt()} BPM • ${state.document.markers.count { it.isBeatMarker }} beat pins",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { viewModel.undo() },
+                        enabled = state.canUndo,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_undo_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
+                    }
+                    IconButton(
+                        onClick = { viewModel.redo() },
+                        enabled = state.canRedo,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_redo_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+                    }
+                    IconButton(
+                        onClick = { showRestoreDialog = true },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_history_button"),
+                    ) {
+                        Icon(Icons.Rounded.History, contentDescription = "Edit history")
+                    }
+                    IconButton(
+                        onClick = { showDiagnosticsDialog = true },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_doctor_button"),
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (doctorIssueCount > 0) {
+                                    Badge(containerColor = doctorTint) { Text("$doctorIssueCount") }
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Render Doctor", tint = doctorTint)
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenCommandPalette,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_command_palette_button"),
+                    ) {
+                        Icon(Icons.Rounded.Terminal, contentDescription = "Command palette")
+                    }
                 }
             }
-            KairoMetricBadge("ANIME FX", accent = MaterialTheme.colorScheme.primary, icon = Icons.Rounded.Bolt)
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                StudioViewport(
-                    composition = composition,
-                    document = state.document,
-                    playheadMs = state.playheadMs,
-                    isPlaying = state.isPlaying,
-                    useProxyPreview = state.useProxyPreview,
-                    onTogglePlay = { viewModel.setPlaying(!state.isPlaying) },
-                    onPlayStateChanged = viewModel::setPlaying,
-                    onSeekMs = viewModel::setPlayheadMs,
-                    onToggleSideBySide = viewModel::toggleSideBySideCompare,
-                    onCompareSplitChange = viewModel::setCompareSplit,
-                    onToggleProxy = viewModel::toggleProxyPreview,
-                    onImportVideoClick = {
-                        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                    },
-                )
-            }
+        // Pinned Viewport
+        StudioViewport(
+            composition = composition,
+            document = state.document,
+            assets = assets,
+            playheadMs = state.playheadMs,
+            isPlaying = state.isPlaying,
+            useProxyPreview = state.useProxyPreview,
+            showSafeMargins = state.showSafeMargins,
+            onTogglePlay = { viewModel.setPlaying(!state.isPlaying) },
+            onPlayStateChanged = viewModel::setPlaying,
+            onSeekMs = viewModel::setPlayheadMs,
+            onToggleLoop = viewModel::toggleLoopPlayback,
+            onToggleSideBySide = viewModel::toggleSideBySideCompare,
+            onCompareSplitChange = viewModel::setCompareSplit,
+            onToggleProxy = viewModel::toggleProxyPreview,
+            onToggleSafeMargins = viewModel::toggleSafeMargins,
+            onImportVideoClick = launchVisualImport,
+            stageHeight = 176.dp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
 
-            // AMV Beat & Quick Anime FX Bar
-            item {
-                KairoSectionCard(
-                    title = "AMV Rhythm & Velocity Deck",
-                    subtitle = "Auto beat markers extracted via MediaCodec PCM flux on audio import",
+        // Compact Toggleable Beat & Velocity Deck
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, kairoColors.borderSubtle),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                            modifier = Modifier.weight(1f).testTag("amv_import_bgm_button"),
+                    Row(
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = showBeatDeck,
+                            onClick = { showBeatDeck = !showBeatDeck },
+                            label = { Text(if (showBeatDeck) "Hide Beat Deck" else "Beat & Anime FX") },
+                            leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("amv_toggle_beat_deck"),
+                        )
+                        OutlinedButton(
+                            onClick = launchAudioImport,
+                            modifier = Modifier.testTag("amv_import_bgm_button"),
                         ) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import Song & Auto-Beat")
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Song")
                         }
                         OutlinedButton(
                             onClick = { viewModel.addBeatMarkerAtPlayhead("Drop") },
@@ -164,64 +386,161 @@ fun AmvStudioScreen(
                             Text("Pin Beat")
                         }
                     }
+                }
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${bpm.toInt()} BPM", style = MaterialTheme.typography.labelLarge)
-                        Slider(value = bpm, onValueChange = { bpm = it }, valueRange = 70f..200f, modifier = Modifier.weight(1f))
-                        OutlinedButton(onClick = { viewModel.generateBpmBeatGrid(bpm) }) { Text("Sync Grid") }
-                    }
+                AnimatedVisibility(visible = showBeatDeck) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${bpm.toInt()} BPM", style = MaterialTheme.typography.labelLarge)
+                            Slider(value = bpm, onValueChange = { bpm = it }, valueRange = 70f..200f, modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { viewModel.generateBpmBeatGrid(bpm) }) { Text("Sync Grid") }
+                        }
 
-                    Text("One-Tap AMV Combos (Applies to Selected Clip)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Impact Frame", "Manga Flash", "Anime RGB Shake", "Velocity Glow").forEach { combo ->
-                            Button(
-                                onClick = { viewModel.applyAmvPreset(combo) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                                modifier = Modifier.testTag("amv_combo_${combo.replace(" ", "_")}"),
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(combo, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Impact Frame", "Manga Flash", "Anime RGB Shake", "Velocity Glow").forEach { combo ->
+                                Button(
+                                    onClick = { viewModel.applyAmvPreset(combo) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = Modifier.testTag("amv_combo_${combo.replace(" ", "_")}"),
+                                ) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(combo, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
                             }
                         }
-                    }
 
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("AMV Hero", "Flash Bullet", "Ramp Out").forEach { ramp ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { viewModel.applySpeedRamp(ramp) },
-                                label = { Text("Velocity: $ramp") },
-                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            )
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("AMV Hero", "Flash Bullet", "Ramp Out").forEach { ramp ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.applySpeedRamp(ramp) },
+                                    label = { Text("Velocity: $ramp") },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
 
-            item {
-                MultiTrackTimelineView(
-                    document = state.document,
-                    assets = assets,
-                    playheadMs = state.playheadMs,
-                    selectedClipIds = state.selectedClipIds,
-                    selectedTrackId = state.selectedTrackId,
-                    zoom = state.timelineZoom,
-                    multiSelectMode = multiSelect,
-                    onSeekMs = viewModel::setPlayheadMs,
-                    onZoomChange = viewModel::setTimelineZoom,
-                    onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelect) },
-                    onSelectTrack = viewModel::selectTrack,
-                    onToggleTrackFlag = viewModel::toggleTrackFlag,
-                    onMoveTrack = viewModel::moveTrack,
-                    onAddTrack = viewModel::addTrack,
-                    onToggleMultiSelect = { multiSelect = !multiSelect },
+        // Generous Center Multi-Track Timeline
+        MultiTrackTimelineView(
+            document = state.document,
+            assets = assets,
+            filmstripsByUri = filmstripsByUri,
+            playheadMs = state.playheadMs,
+            selectedClipIds = state.selectedClipIds,
+            selectedTrackId = state.selectedTrackId,
+            zoom = state.timelineZoom,
+            trackHeightTier = state.trackHeightTier,
+            showWaveforms = state.showWaveforms,
+            multiSelectMode = multiSelect,
+            onSeekMs = viewModel::setPlayheadMs,
+            onZoomChange = viewModel::setTimelineZoom,
+            onCycleTrackHeight = cycleTrackHeight,
+            onToggleWaveforms = viewModel::toggleWaveforms,
+            onToggleLoop = viewModel::toggleLoopPlayback,
+            onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
+            onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelect) },
+            onSelectTrack = viewModel::selectTrack,
+            onToggleTrackFlag = viewModel::toggleTrackFlag,
+            onMoveTrack = viewModel::moveTrack,
+            onAddTrack = viewModel::addTrack,
+            onRenameTrack = { id, name -> renameTrackTarget = id to name },
+            onTrimClip = viewModel::trimClipById,
+            onToggleMultiSelect = { multiSelect = !multiSelect },
+            onToggleSnap = viewModel::toggleSnap,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        // Pinned Bottom Workstation Dock
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, kairoColors.borderSubtle),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StudioQuickActionBar(
+                    hasSelection = state.primarySelectedClip != null,
+                    onImportMedia = launchVisualImport,
+                    onSplit = viewModel::splitSelectedAtPlayhead,
+                    onDuplicate = viewModel::duplicateSelected,
+                    onDelete = { viewModel.deleteSelected() },
+                    onAddAdjustmentLayer = {
+                        viewModel.addAdjustmentLayerClip()
+                        showInspectorSheet = true
+                    },
+                    onOpenInspector = { showInspectorSheet = true },
                 )
-            }
-
-            item {
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StudioWorkspace.entries.forEach { ws ->
+                        FilterChip(
+                            selected = state.activeWorkspace == ws && showInspectorSheet,
+                            onClick = {
+                                viewModel.selectWorkspace(ws)
+                                showInspectorSheet = true
+                            },
+                            label = { Text(ws.label) },
+                            modifier = Modifier.testTag("amv_workspace_tab_${ws.name}"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInspectorSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showInspectorSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = null,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = state.primarySelectedClip?.title ?: "AMV Inspector",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showInspectorSheet = false },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_close_inspector_button"),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close inspector")
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     StudioWorkspace.entries.forEach { ws ->
@@ -232,55 +551,214 @@ fun AmvStudioScreen(
                         )
                     }
                 }
-            }
-
-            item {
-                StudioWorkspaceInspector(
-                    state = state,
-                    presets = presets,
-                    exportJobs = exportJobs,
-                    voiceoverState = voiceoverState,
-                    capabilities = capabilities,
-                    onSplit = viewModel::splitSelectedAtPlayhead,
-                    onTrim = viewModel::trimSelected,
-                    onSlip = viewModel::slipSelected,
-                    onSlide = viewModel::slideSelected,
-                    onDeleteSelected = { viewModel.deleteSelected() },
-                    onDuplicate = viewModel::duplicateSelected,
-                    onFreezeFrame = viewModel::insertFreezeFrameSelected,
-                    onMergeNext = viewModel::mergeSelectedWithNext,
-                    onSetSpeed = viewModel::setSelectedSpeed,
-                    onApplySpeedRamp = viewModel::applySpeedRamp,
-                    onToggleReverse = viewModel::toggleSelectedReverse,
-                    onToggleSnap = viewModel::toggleSnap,
-                    onToggleRipple = viewModel::toggleRippleMode,
-                    onSetAspectRatio = viewModel::setAspectRatio,
-                    onAddTextOverlay = viewModel::addTextOverlayClip,
-                    onUpdateTextConfig = viewModel::updateSelectedTextConfig,
-                    onUpdateTransform = viewModel::updateTransform,
-                    onUpdateMask = viewModel::updateMask,
-                    onAddOrUpdateEffect = viewModel::addOrUpdateEffect,
-                    onRemoveEffect = viewModel::removeEffect,
-                    onSetTransition = viewModel::setTransition,
-                    onSaveEffectsPreset = viewModel::saveSelectedEffectsAsPreset,
-                    onApplyUserPreset = viewModel::applyUserPreset,
-                    onAddKeyframe = viewModel::addKeyframeAtPlayhead,
-                    onUpdateColourGrade = viewModel::updateColourGrade,
-                    onUpdateAudioMix = viewModel::updateAudioMix,
-                    onGenerateBeatGrid = viewModel::generateBpmBeatGrid,
-                    onAddBeatPin = { viewModel.addBeatMarkerAtPlayhead() },
-                    onStartVoiceover = viewModel::startVoiceoverRecording,
-                    onStopVoiceoverInsert = viewModel::stopVoiceoverAndInsert,
-                    onGroupNestedSequence = viewModel::groupSelectedIntoNestedSequence,
-                    onUpdateExportSettings = viewModel::updateExportSettings,
-                    onStartExport = viewModel::startExport,
-                    onCancelExport = onCancelExport,
-                    onImportVideo = {
-                        visualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                    },
-                    onImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                )
+                HorizontalDivider(color = kairoColors.borderSubtle, modifier = Modifier.padding(top = 6.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 460.dp),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item {
+                        StudioWorkspaceInspector(
+                            state = state,
+                            assets = assets,
+                            presets = presets,
+                            exportJobs = exportJobs,
+                            voiceoverState = voiceoverState,
+                            capabilities = capabilities,
+                            densityMode = densityMode,
+                            onSearchQueryChange = viewModel::setInspectorSearchQuery,
+                            onSplit = viewModel::splitSelectedAtPlayhead,
+                            onTrim = viewModel::trimSelected,
+                            onSlip = viewModel::slipSelected,
+                            onSlide = viewModel::slideSelected,
+                            onDetachAudio = viewModel::detachAudioFromSelected,
+                            onDeleteSelected = { viewModel.deleteSelected() },
+                            onDuplicate = viewModel::duplicateSelected,
+                            onFreezeFrame = viewModel::insertFreezeFrameSelected,
+                            onMergeNext = viewModel::mergeSelectedWithNext,
+                            onCloseGaps = viewModel::closeTimelineGaps,
+                            onReplaceSelectedClipMedia = launchReplaceSelectedMedia,
+                            onSetSpeed = viewModel::setSelectedSpeed,
+                            onApplySpeedRamp = viewModel::applySpeedRamp,
+                            onUpdateSpeedRampPoints = viewModel::updateSpeedRampPoints,
+                            onToggleReverse = viewModel::toggleSelectedReverse,
+                            onToggleSnap = viewModel::toggleSnap,
+                            onToggleRipple = viewModel::toggleRippleMode,
+                            onSetAspectRatio = viewModel::setAspectRatio,
+                            onAddTextOverlay = viewModel::addTextOverlayClip,
+                            onUpdateTextConfig = viewModel::updateSelectedTextConfig,
+                            onUpdateTransform = viewModel::updateTransform,
+                            onResetTransform = viewModel::resetTransform,
+                            onUpdateMask = viewModel::updateMask,
+                            onAddOrUpdateEffect = viewModel::addOrUpdateEffect,
+                            onApplyEffectToSelectedClips = viewModel::applyEffectToSelectedClips,
+                            onRemoveEffect = viewModel::removeEffect,
+                            onMoveEffect = viewModel::moveEffect,
+                            onResetEffect = viewModel::resetEffect,
+                            onToggleSoloEffect = viewModel::toggleSoloEffect,
+                            onCopyEffectStack = viewModel::copyEffectStack,
+                            onPasteEffectStack = viewModel::pasteEffectStack,
+                            onAddAdjustmentLayer = viewModel::addAdjustmentLayerClip,
+                            onSetTransition = viewModel::setTransition,
+                            onSaveEffectsPreset = viewModel::saveSelectedEffectsAsPreset,
+                            onSaveAnimationBlueprint = viewModel::saveSelectedAnimationBlueprint,
+                            onApplyUserPreset = viewModel::applyUserPreset,
+                            onAddKeyframe = viewModel::addKeyframeAtPlayhead,
+                            onDeleteKeyframe = viewModel::deleteKeyframe,
+                            onUpdateKeyframeHandles = viewModel::updateKeyframeHandles,
+                            onCopyKeyframes = viewModel::copyKeyframesFromSelected,
+                            onPasteKeyframes = viewModel::pasteKeyframesToSelected,
+                            onUpdateColourGrade = viewModel::updateColourGrade,
+                            onResetColourGrade = viewModel::resetColourGrade,
+                            onUpdateAudioMix = viewModel::updateAudioMix,
+                            onResetAudioMix = viewModel::resetAudioMix,
+                            onNormaliseSelectedAudio = viewModel::normaliseSelectedAudio,
+                            onGenerateBeatGrid = viewModel::generateBpmBeatGrid,
+                            onAddBeatPin = { viewModel.addBeatMarkerAtPlayhead() },
+                            onStartVoiceover = viewModel::startVoiceoverRecording,
+                            onStopVoiceoverInsert = viewModel::stopVoiceoverAndInsert,
+                            onSynthesizeSfx = viewModel::synthesizeAndInsertSfx,
+                            onGroupNestedSequence = viewModel::groupSelectedIntoNestedSequence,
+                            onInsertExistingAsset = viewModel::insertExistingAssetToTimeline,
+                            onRelinkAssetClick = launchRelinkForAsset,
+                            onUpdateExportSettings = viewModel::updateExportSettings,
+                            onRunRenderDoctorFix = viewModel::runRenderDoctorFix,
+                            onStartExport = viewModel::startExport,
+                            onCancelExport = onCancelExport,
+                            onImportVideo = launchVisualImport,
+                            onImportAudio = launchAudioImport,
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showRestoreDialog) {
+        var activeTab by remember { mutableIntStateOf(0) }
+        var checkpointLabel by remember { mutableStateOf("AMV Checkpoint") }
+        AlertDialog(
+            onDismissRequest = { showRestoreDialog = false },
+            title = { Text("AMV History & Restore") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = activeTab == 0,
+                            onClick = { activeTab = 0 },
+                            label = { Text("History (${state.historyEntries.size})") },
+                        )
+                        FilterChip(
+                            selected = activeTab == 1,
+                            onClick = { activeTab = 1 },
+                            label = { Text("Snapshots (${restorePoints.size})") },
+                        )
+                    }
+                    if (activeTab == 0) {
+                        if (state.historyEntries.isEmpty()) {
+                            Text("Make AMV edits to record history states.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            state.historyEntries.take(8).forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(entry.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        viewModel.restoreHistoryEntry(entry)
+                                        showRestoreDialog = false
+                                    }) { Text("Jump") }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = checkpointLabel,
+                                onValueChange = { checkpointLabel = it },
+                                label = { Text("Label") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(onClick = { viewModel.saveRestorePoint(checkpointLabel) }) { Text("Save") }
+                        }
+                        restorePoints.take(5).forEach { pt ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(pt.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    viewModel.restoreFromPoint(pt)
+                                    showRestoreDialog = false
+                                }) { Text("Restore") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showRestoreDialog = false }) { Text("Done") } },
+        )
+    }
+
+    if (showDiagnosticsDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiagnosticsDialog = false },
+            title = { Text("AMV Render Doctor") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        RenderDoctorCard(
+                            report = doctorReport,
+                            missingAssets = assets.filter { it.isMissing },
+                            onFixAction = { viewModel.runRenderDoctorFix(it) },
+                            onRelinkAssetClick = { missing ->
+                                showDiagnosticsDialog = false
+                                launchRelinkForAsset(missing)
+                            },
+                            onImportVideo = {
+                                showDiagnosticsDialog = false
+                                launchVisualImport()
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close") } },
+        )
+    }
+
+    renameTrackTarget?.let { (trackId, currentName) ->
+        var nextName by remember(trackId) { mutableStateOf(currentName) }
+        AlertDialog(
+            onDismissRequest = { renameTrackTarget = null },
+            title = { Text("Rename Track") },
+            text = {
+                OutlinedTextField(
+                    value = nextName,
+                    onValueChange = { nextName = it },
+                    singleLine = true,
+                    label = { Text("Track Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (nextName.isNotBlank()) viewModel.renameTrack(trackId, nextName)
+                    renameTrackTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel") } },
+        )
     }
 }

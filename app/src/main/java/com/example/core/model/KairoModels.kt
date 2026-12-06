@@ -81,6 +81,8 @@ enum class EffectType(
     GLOW("Glow", EffectCategory.GLOW_LIGHT, 0.55f, "Threshold", "Radius"),
     BLOOM("Bloom", EffectCategory.GLOW_LIGHT, 0.5f, "Spread", "Intensity"),
     LIGHT_LEAK("Light Leak", EffectCategory.GLOW_LIGHT, 0.45f, "Warmth", "Angle"),
+    LENS_FLARE("Lens Flare", EffectCategory.GLOW_LIGHT, 0.55f, "Position", "Flare Size"),
+    HALATION("Halation", EffectCategory.GLOW_LIGHT, 0.50f, "Spread", "Warmth"),
     FLASH("Impact Flash", EffectCategory.GLOW_LIGHT, 0.7f, "Decay", "Peak"),
     GAUSSIAN_BLUR("Gaussian Blur", EffectCategory.BLUR, 0.4f, "Radius", "Quality"),
     DIRECTIONAL_BLUR("Directional Blur", EffectCategory.BLUR, 0.5f, "Angle", "Distance"),
@@ -90,10 +92,13 @@ enum class EffectType(
     RGB_SPLIT("RGB Split", EffectCategory.GLITCH_RGB, 0.5f, "Offset", "Angle"),
     CHROMATIC_ABERRATION("Chromatic Aberration", EffectCategory.GLITCH_RGB, 0.45f, "Dispersion", "Edge Falloff"),
     GLITCH("Digital Glitch", EffectCategory.GLITCH_RGB, 0.55f, "Block Size", "Jitter"),
+    SCANLINES("CRT Scanlines", EffectCategory.GLITCH_RGB, 0.45f, "Density", "Contrast"),
+    PIXEL_SORT("Pixel Sort", EffectCategory.GLITCH_RGB, 0.55f, "Threshold", "Streak"),
     GRAIN("Film Grain", EffectCategory.COLOUR_STYLIZE, 0.35f, "Size", "Roughness"),
     VIGNETTE("Vignette", EffectCategory.COLOUR_STYLIZE, 0.5f, "Radius", "Feather"),
     SHARPEN("Sharpen", EffectCategory.COLOUR_STYLIZE, 0.4f, "Amount", "Detail"),
     LENS_DISTORTION("Lens Distortion", EffectCategory.COLOUR_STYLIZE, 0.4f, "Curvature", "Scale"),
+    WAVE_RIPPLE("Wave Ripple", EffectCategory.COLOUR_STYLIZE, 0.45f, "Frequency", "Speed"),
     PARTICLES("Energy Particles", EffectCategory.GLOW_LIGHT, 0.5f, "Density", "Velocity"),
     CHROMA_KEY("Chroma Key", EffectCategory.KEYING_MATTE, 0.6f, "Similarity", "Feather"),
     LUMA_KEY("Luma Key", EffectCategory.KEYING_MATTE, 0.55f, "Cutoff", "Softness"),
@@ -101,6 +106,8 @@ enum class EffectType(
     SPEED_LINES("Anime Speed Lines", EffectCategory.ANIME_AMV, 0.65f, "Density", "Focal"),
     ANIME_SHAKE("Beat Shake", EffectCategory.ANIME_AMV, 0.6f, "Amplitude", "Frequency"),
     IMPACT_FRAME("Impact Frame", EffectCategory.ANIME_AMV, 0.8f, "Threshold", "Tint"),
+    ECHO_TRAIL("Echo Trail", EffectCategory.ANIME_AMV, 0.55f, "Offset", "Decay"),
+    HALFTONE_MANGA("Manga Halftone", EffectCategory.ANIME_AMV, 0.65f, "Dot Scale", "Contrast"),
 }
 
 @Serializable
@@ -194,6 +201,9 @@ data class AudioMixConfig(
     val eq1kHzDb: Float = 0f,
     val eq4kHzDb: Float = 0f,
     val eq12kHzDb: Float = 0f,
+    val delayMix: Float = 0f,
+    val reverbMix: Float = 0f,
+    val limiterEnabled: Boolean = true,
 )
 
 @Serializable
@@ -294,6 +304,10 @@ data class TimelineProjectDocument(
     val rippleModeEnabled: Boolean = true,
     val sideBySideCompare: Boolean = false,
     val compareSplitFraction: Float = 0.5f,
+    val loopEnabled: Boolean = false,
+    val loopStartMs: Long = 0L,
+    val loopEndMs: Long = 0L,
+    val soloEffectId: String? = null,
     val tracks: List<TimelineTrack> = defaultTracks(),
     val clips: List<TimelineClip> = emptyList(),
     val markers: List<TimelineMarker> = emptyList(),
@@ -374,3 +388,48 @@ enum class ThemeMode(val label: String) {
     LIGHT_MIST("Light Mist"),
     SYSTEM("Match System"),
 }
+
+enum class TrackHeightTier(val label: String, val heightDp: Int) {
+    COMPACT("Compact", 52),
+    COMFORTABLE("Standard", 68),
+    EXPANDED("Tall", 86),
+}
+
+@Serializable
+data class AnimationBlueprintPayload(
+    val name: String,
+    val keyframes: List<KeyframePoint> = emptyList(),
+    val transform: ClipTransform = ClipTransform(),
+    val speedRamp: List<SpeedRampPoint> = emptyList(),
+    val sourceDurationMs: Long = 3_000L,
+)
+
+enum class RenderDoctorSeverity(val label: String) {
+    CRITICAL("Critical"),
+    WARNING("Warning"),
+    INFO("Tip"),
+}
+
+data class RenderDoctorIssue(
+    val id: String,
+    val title: String,
+    val explanation: String,
+    val impact: String,
+    val severity: RenderDoctorSeverity,
+    val actionLabel: String? = null,
+    val actionKey: String? = null,
+)
+
+data class RenderDoctorReport(
+    val scorePercent: Int,
+    val statusLabel: String,
+    val estimatedSizeMb: Long,
+    val issues: List<RenderDoctorIssue>,
+)
+
+data class TimelineHistoryEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val label: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val document: TimelineProjectDocument,
+)
