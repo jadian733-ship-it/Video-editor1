@@ -1,0 +1,1028 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Publish
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.model.AspectRatioPreset
+import com.example.core.model.EffectNode
+import com.example.core.model.EffectType
+import com.example.core.model.TextLayerConfig
+import com.example.core.model.TimelineClip
+import com.example.core.model.TimelineProjectDocument
+import com.example.core.model.TrackType
+import com.example.data.local.ProjectEntity
+import com.example.data.remote.CloudCommunityPost
+import com.example.data.remote.CloudTemplateListing
+import com.example.ui.components.GoogleSignInGateCard
+import com.example.ui.components.KairoMetricBadge
+import com.example.ui.components.KairoSectionCard
+import com.example.ui.components.formatTimecode
+import com.example.ui.theme.LocalKairoColors
+import com.example.ui.viewmodel.CloudEcosystemViewModel
+import com.example.ui.viewmodel.CloudUiState
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private data class BuiltInTemplatePack(
+    val id: String,
+    val title: String,
+    val category: String,
+    val summary: String,
+    val document: TimelineProjectDocument,
+)
+
+private fun builtInStarterTemplates(): List<BuiltInTemplatePack> = listOf(
+    BuiltInTemplatePack(
+        id = "starter_amv_cyber",
+        title = "Cyberpunk AMV Beat Cut",
+        category = "AMV Template",
+        summary = "140 BPM • 60fps • Kinetic Manga Flash & Beat Shake slots",
+        document = TimelineProjectDocument(
+            title = "Cyberpunk AMV",
+            aspectRatio = AspectRatioPreset.RATIO_16_9,
+            targetFps = 60,
+            isAmvProject = true,
+            bpm = 140f,
+            clips = listOf(
+                TimelineClip(
+                    trackId = "track_text",
+                    title = "AMV DROP INTRO",
+                    mediaType = TrackType.TEXT,
+                    startTimeMs = 0L,
+                    durationMs = 3000L,
+                    textConfig = TextLayerConfig(text = "KAIRO // OVERDRIVE", animationPreset = "Glitch Pop"),
+                    effects = listOf(EffectNode(type = EffectType.MANGA_FLASH, intensity = 0.75f)),
+                )
+            ),
+        ),
+    ),
+    BuiltInTemplatePack(
+        id = "starter_reels_kinetic",
+        title = "Vertical Kinetic Title 9:16",
+        category = "Text Anim",
+        summary = "1080×1920 • 30fps • Glow Pulse kinetic typography starter",
+        document = TimelineProjectDocument(
+            title = "Vertical Reel Edit",
+            aspectRatio = AspectRatioPreset.RATIO_9_16,
+            targetFps = 30,
+            targetWidth = 1080,
+            targetHeight = 1920,
+            clips = listOf(
+                TimelineClip(
+                    trackId = "track_text",
+                    title = "VERTICAL HOOK",
+                    mediaType = TrackType.TEXT,
+                    startTimeMs = 0L,
+                    durationMs = 3500L,
+                    textConfig = TextLayerConfig(text = "WATCH THIS CUT", animationPreset = "Glow Pulse", wordByWordCaptions = true),
+                )
+            ),
+        ),
+    ),
+)
+
+@Composable
+fun TemplatesScreen(
+    localProjects: List<ProjectEntity>,
+    cloudVm: CloudEcosystemViewModel?,
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+    onImportLocalTemplate: (title: String, payloadJson: String) -> Unit,
+    onOpenedProject: (String) -> Unit,
+    onStatusToast: (String) -> Unit,
+) {
+    val json = remember { Json { encodeDefaults = true } }
+    val starterPacks = remember { builtInStarterTemplates() }
+    var categoryFilter by remember { mutableStateOf("All") }
+    var search by remember { mutableStateOf("") }
+    var showPublishDialog by remember { mutableStateOf(false) }
+    var rateTarget by remember { mutableStateOf<CloudTemplateListing?>(null) }
+
+    val templatesState = cloudVm?.templatesState?.collectAsStateWithLifecycle()?.value
+    if (cloudVm != null) {
+        val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
+        LaunchedEffect(msg) {
+            msg?.let {
+                onStatusToast(it)
+                cloudVm.clearMessage()
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Template Marketplace", style = MaterialTheme.typography.headlineMedium)
+                    Text("Starter cuts, AMV packs & creator-published Firestore templates", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (cloudVm != null && localProjects.isNotEmpty()) {
+                    Button(
+                        onClick = { showPublishDialog = true },
+                        modifier = Modifier.testTag("publish_template_button"),
+                    ) {
+                        Icon(Icons.Rounded.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Publish")
+                    }
+                }
+            }
+        }
+
+        // Offline Starter Packs (always available)
+        item {
+            KairoSectionCard(title = "Bundled Offline Starter Packs", subtitle = "Available anytime without network") {
+                starterPacks.forEach { pack ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pack.title, style = MaterialTheme.typography.titleSmall)
+                            Text(pack.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = { onImportLocalTemplate(pack.title, json.encodeToString(pack.document)) },
+                            modifier = Modifier.testTag("use_starter_${pack.id}"),
+                        ) {
+                            Text("Use Cut")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (cloudVm == null) {
+            item {
+                GoogleSignInGateCard(
+                    featureTitle = "Community Template Marketplace",
+                    featureDescription = "Sign in with Google to browse creator templates, rate downloads, and publish your own timeline presets.",
+                    onSignInClick = onSignInClick,
+                )
+            }
+        } else {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = { Text("Filter community templates...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("templates_search_input"),
+                    )
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("All", "AMV Template", "Project Template", "Effect Pack", "Colour LUT", "Text Anim").forEach { cat ->
+                            FilterChip(selected = categoryFilter == cat, onClick = { categoryFilter = cat }, label = { Text(cat) })
+                        }
+                    }
+                }
+            }
+
+            when (val st = templatesState ?: CloudUiState.Loading) {
+                is CloudUiState.Loading -> item { CircularProgressIndicator() }
+                is CloudUiState.Error -> item {
+                    KairoSectionCard(title = "Marketplace Unavailable") {
+                        Text(st.message, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.error)
+                    }
+                }
+                is CloudUiState.Success -> {
+                    val itemsFiltered = st.data.filter { tpl ->
+                        (categoryFilter == "All" || tpl.category == categoryFilter) &&
+                            (search.isBlank() || tpl.title.contains(search, ignoreCase = true) || tpl.description.contains(search, ignoreCase = true))
+                    }
+                    if (itemsFiltered.isEmpty()) {
+                        item {
+                            KairoSectionCard(title = "No Cloud Templates Found", subtitle = "Publish one of your KAIRO Studio projects to kick off the catalog.") {}
+                        }
+                    } else {
+                        items(itemsFiltered, key = { it.id }) { tpl ->
+                            val avgRating = if (tpl.ratingCount > 0) String.format("%.1f", tpl.ratingSum.toFloat() / tpl.ratingCount) else "New"
+                            KairoSectionCard(
+                                title = tpl.title,
+                                subtitle = "by ${tpl.authorName} • ${tpl.category} • v${tpl.version}",
+                                trailing = { KairoMetricBadge("$avgRating ★", accent = MaterialTheme.colorScheme.secondary) },
+                            ) {
+                                Text(tpl.description, style = MaterialTheme.typography.bodySmall)
+                                Text(tpl.previewSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { cloudVm.downloadTemplateToLocal(tpl, onOpenedProject) },
+                                        modifier = Modifier.weight(1f).testTag("download_template_${tpl.id}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Use (${tpl.downloadCount})")
+                                    }
+                                    OutlinedButton(onClick = { rateTarget = tpl }) {
+                                        Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Rate")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPublishDialog && cloudVm != null && localProjects.isNotEmpty()) {
+        var selectedProject by remember { mutableStateOf(localProjects.first()) }
+        var desc by remember { mutableStateOf("Reusable KAIRO timeline cut and shader configuration.") }
+        var cat by remember { mutableStateOf("AMV Template") }
+        AlertDialog(
+            onDismissRequest = { showPublishDialog = false },
+            title = { Text("Publish Project as Template") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        localProjects.take(6).forEach { p ->
+                            FilterChip(selected = selectedProject.id == p.id, onClick = { selectedProject = p }, label = { Text(p.title) })
+                        }
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("AMV Template", "Project Template", "Effect Pack", "Colour LUT").forEach { c ->
+                            FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
+                        }
+                    }
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    cloudVm.publishProjectAsTemplate(selectedProject, desc, cat)
+                    showPublishDialog = false
+                }) { Text("Publish") }
+            },
+            dismissButton = { TextButton(onClick = { showPublishDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    rateTarget?.let { tpl ->
+        if (cloudVm != null) {
+            var stars by remember { mutableStateOf(5) }
+            var comment by remember { mutableStateOf("Clean pacing and shaders!") }
+            AlertDialog(
+                onDismissRequest = { rateTarget = null },
+                title = { Text("Review ${tpl.title}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            (1..5).forEach { s ->
+                                FilterChip(selected = stars == s, onClick = { stars = s }, label = { Text("${s}★") })
+                            }
+                        }
+                        OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Review comment") }, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        cloudVm.rateTemplate(tpl.id, stars, comment)
+                        rateTarget = null
+                    }) { Text("Submit") }
+                },
+                dismissButton = { TextButton(onClick = { rateTarget = null }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+@Composable
+fun CommunityScreen(
+    cloudVm: CloudEcosystemViewModel?,
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+    onStatusToast: (String) -> Unit,
+) {
+    if (cloudVm == null) {
+        GoogleSignInGateCard(
+            featureTitle = "KAIRO Community Hub",
+            featureDescription = "Sign in with Google to share edit showcases, AMV challenges, shader recipes, comments, and bookmarks.",
+            onSignInClick = onSignInClick,
+        )
+        return
+    }
+
+    val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(msg) {
+        msg?.let {
+            onStatusToast(it)
+            cloudVm.clearMessage()
+        }
+    }
+
+    val postsState by cloudVm.postsState.collectAsStateWithLifecycle()
+    val bookmarks by cloudVm.bookmarksState.collectAsStateWithLifecycle()
+    val commentsState by cloudVm.selectedPostComments.collectAsStateWithLifecycle()
+
+    var category by remember { mutableStateOf("All") }
+    var showCreatePost by remember { mutableStateOf(false) }
+    var activeCommentPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
+    var reportPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Community Showcase", style = MaterialTheme.typography.headlineMedium)
+                    Text("Edits, AMVs, tutorials & weekly shader challenges", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = { showCreatePost = true }, modifier = Modifier.testTag("community_new_post_button")) {
+                    Text("Post Edit")
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
+                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                }
+            }
+        }
+
+        when (val st = postsState) {
+            is CloudUiState.Loading -> item { CircularProgressIndicator() }
+            is CloudUiState.Error -> item {
+                KairoSectionCard(title = "Community Error") { Text(st.message, color = LocalKairoColors.current.error) }
+            }
+            is CloudUiState.Success -> {
+                val filtered = st.data.filter { category == "All" || it.category == category }
+                if (filtered.isEmpty()) {
+                    item {
+                        KairoSectionCard(title = "Be the First to Post", subtitle = "Share your timeline recipe or AMV drop with the community.") {}
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { post ->
+                        val bookmarked = post.id in bookmarks
+                        KairoSectionCard(
+                            title = post.title,
+                            subtitle = "${post.authorName} (${post.authorHandle}) • ${post.category} • ${post.aspectRatio}",
+                            trailing = { KairoMetricBadge(post.challengeTag.ifBlank { post.aspectRatio }) },
+                        ) {
+                            Text(post.caption, style = MaterialTheme.typography.bodyMedium)
+                            if (post.recipeSummary.isNotBlank()) {
+                                Text("FX Recipe: ${post.recipeSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row {
+                                    TextButton(onClick = { cloudVm.toggleLike(post) }, modifier = Modifier.testTag("like_post_${post.id}")) {
+                                        Icon(Icons.Rounded.Favorite, contentDescription = "Like", modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("${post.likeCount}")
+                                    }
+                                    TextButton(onClick = {
+                                        activeCommentPost = post
+                                        cloudVm.selectPostForComments(post.id)
+                                    }) {
+                                        Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Comments", modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("${post.commentCount}")
+                                    }
+                                }
+                                Row {
+                                    IconButton(onClick = { cloudVm.toggleBookmark(post) }) {
+                                        Icon(
+                                            if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                            contentDescription = "Bookmark",
+                                            tint = if (bookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(onClick = { reportPost = post }) {
+                                        Icon(Icons.Rounded.Flag, contentDescription = "Report post")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreatePost) {
+        var title by remember { mutableStateOf("") }
+        var caption by remember { mutableStateOf("") }
+        var cat by remember { mutableStateOf("AMV") }
+        var recipe by remember { mutableStateOf("Manga Flash + Beat Shake + Arctic Chrome LUT") }
+        AlertDialog(
+            onDismissRequest = { showCreatePost = false },
+            title = { Text("Publish Community Post") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("post_title_input"))
+                    OutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption / Notes") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = recipe, onValueChange = { recipe = it }, label = { Text("FX Recipe Summary") }, modifier = Modifier.fillMaxWidth())
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
+                            FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    cloudVm.publishShowcasePost(title, caption, cat, "16:9", "kairo,amv", recipe, "")
+                    showCreatePost = false
+                }, modifier = Modifier.testTag("confirm_publish_post_button")) { Text("Publish") }
+            },
+            dismissButton = { TextButton(onClick = { showCreatePost = false }) { Text("Cancel") } },
+        )
+    }
+
+    activeCommentPost?.let { post ->
+        var commentInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {
+                activeCommentPost = null
+                cloudVm.selectPostForComments(null)
+            },
+            title = { Text("Comments: ${post.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (val cst = commentsState) {
+                        is CloudUiState.Loading -> CircularProgressIndicator()
+                        is CloudUiState.Error -> Text(cst.message, color = LocalKairoColors.current.error)
+                        is CloudUiState.Success -> {
+                            if (cst.data.isEmpty()) Text("No comments yet.", style = MaterialTheme.typography.bodySmall)
+                            cst.data.take(8).forEach { c ->
+                                Text("${c.authorName}: ${c.body}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = commentInput, onValueChange = { commentInput = it }, label = { Text("Add a comment") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (commentInput.isNotBlank()) {
+                        cloudVm.addComment(post.id, commentInput)
+                        commentInput = ""
+                    }
+                }) { Text("Send") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    activeCommentPost = null
+                    cloudVm.selectPostForComments(null)
+                }) { Text("Close") }
+            },
+        )
+    }
+
+    reportPost?.let { post ->
+        var reason by remember { mutableStateOf("Spam or off-topic content") }
+        AlertDialog(
+            onDismissRequest = { reportPost = null },
+            title = { Text("Report '${post.title}'") },
+            text = {
+                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                Button(onClick = {
+                    cloudVm.submitModerationReport("POST", post.id, reason)
+                    reportPost = null
+                }) { Text("Submit Report") }
+            },
+            dismissButton = { TextButton(onClick = { reportPost = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun TeamsScreen(
+    currentUid: String?,
+    localProjects: List<ProjectEntity>,
+    cloudVm: CloudEcosystemViewModel?,
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+    onStatusToast: (String) -> Unit,
+) {
+    if (cloudVm == null || currentUid == null) {
+        GoogleSignInGateCard(
+            featureTitle = "Teams & Studio Collaboration",
+            featureDescription = "Sign in with Google to create editing workspaces, assign Owner/Admin/Editor/Reviewer/Viewer roles, sync timeline snapshots, and post timecode review notes.",
+            onSignInClick = onSignInClick,
+        )
+        return
+    }
+
+    val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(msg) {
+        msg?.let {
+            onStatusToast(it)
+            cloudVm.clearMessage()
+        }
+    }
+
+    val teamsState by cloudVm.teamsState.collectAsStateWithLifecycle()
+    val selectedTeamId by cloudVm.selectedTeamId.collectAsStateWithLifecycle()
+    val teamProjectsState by cloudVm.selectedTeamProjects.collectAsStateWithLifecycle()
+    val teamCommentsState by cloudVm.selectedTeamComments.collectAsStateWithLifecycle()
+
+    val teamsList = (teamsState as? CloudUiState.Success)?.data.orEmpty()
+    val activeTeam = teamsList.firstOrNull { it.id == selectedTeamId } ?: teamsList.firstOrNull()
+    LaunchedEffect(activeTeam?.id) {
+        if (activeTeam != null && selectedTeamId != activeTeam.id) {
+            cloudVm.selectTeam(activeTeam.id)
+        }
+    }
+
+    var showCreateTeam by remember { mutableStateOf(false) }
+    var inviteUid by remember { mutableStateOf("") }
+    var inviteRole by remember { mutableStateOf("EDITOR") }
+    var reviewNote by remember { mutableStateOf("") }
+    var reviewTimestampSec by remember { mutableStateOf("4") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Collaboration Teams", style = MaterialTheme.typography.headlineMedium)
+                    Text("Your UID: ${currentUid.take(12)}...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                }
+                Button(onClick = { showCreateTeam = true }, modifier = Modifier.testTag("create_team_button")) {
+                    Text("New Team")
+                }
+            }
+        }
+
+        when (val st = teamsState) {
+            is CloudUiState.Loading -> item { CircularProgressIndicator() }
+            is CloudUiState.Error -> item { KairoSectionCard(title = "Teams Error") { Text(st.message, color = LocalKairoColors.current.error) } }
+            is CloudUiState.Success -> {
+                val teams = st.data
+
+                if (teams.isEmpty()) {
+                    item {
+                        KairoSectionCard(title = "No Teams Yet", subtitle = "Create a workspace to invite editors and reviewers.") {}
+                    }
+                } else {
+                    item {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            teams.forEach { tm ->
+                                FilterChip(
+                                    selected = activeTeam?.id == tm.id,
+                                    onClick = { cloudVm.selectTeam(tm.id) },
+                                    label = { Text("${tm.name} (${tm.memberRoles[currentUid] ?: "MEMBER"})") },
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeTeam != null) {
+                        val myRole = activeTeam.memberRoles[currentUid] ?: "VIEWER"
+                        item {
+                            KairoSectionCard(
+                                title = activeTeam.name,
+                                subtitle = "${activeTeam.memberUids.size} members • Your Role: $myRole",
+                            ) {
+                                if (myRole == "OWNER" || myRole == "ADMIN") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = inviteUid,
+                                            onValueChange = { inviteUid = it },
+                                            label = { Text("Collaborator UID") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(onClick = {
+                                            if (inviteUid.isNotBlank()) {
+                                                cloudVm.addMemberToTeam(activeTeam, inviteUid, inviteRole)
+                                                inviteUid = ""
+                                            }
+                                        }) {
+                                            Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Add")
+                                        }
+                                    }
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("ADMIN", "EDITOR", "REVIEWER", "VIEWER").forEach { role ->
+                                            FilterChip(selected = inviteRole == role, onClick = { inviteRole = role }, label = { Text(role) })
+                                        }
+                                    }
+                                }
+
+                                if (localProjects.isNotEmpty() && myRole in listOf("OWNER", "ADMIN", "EDITOR")) {
+                                    Text("Share Local Project Snapshot", style = MaterialTheme.typography.labelLarge)
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        localProjects.take(4).forEach { proj ->
+                                            OutlinedButton(onClick = { cloudVm.shareLocalProjectWithTeam(activeTeam, proj) }) {
+                                                Text("Push '${proj.title}'")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            when (val pst = teamProjectsState) {
+                                is CloudUiState.Loading -> CircularProgressIndicator()
+                                is CloudUiState.Error -> Text(pst.message, color = LocalKairoColors.current.error)
+                                is CloudUiState.Success -> {
+                                    KairoSectionCard(title = "Shared Team Cuts (${pst.data.size})") {
+                                        if (pst.data.isEmpty()) {
+                                            Text("No projects shared to ${activeTeam.name} yet.", style = MaterialTheme.typography.bodySmall)
+                                        } else {
+                                            pst.data.forEach { sp ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(MaterialTheme.shapes.small)
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                        .padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                        Text("${sp.title} (rev ${sp.revision})", style = MaterialTheme.typography.titleSmall)
+                                                        KairoMetricBadge(sp.approvalStatus)
+                                                    }
+                                                    Text("Last edit by ${sp.lastEditorName}", style = MaterialTheme.typography.bodySmall)
+                                                    if (myRole in listOf("OWNER", "ADMIN", "REVIEWER")) {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            OutlinedButton(onClick = { cloudVm.approveTeamProject(activeTeam.id, sp.id, "APPROVED") }) {
+                                                                Text("Approve")
+                                                            }
+                                                            OutlinedButton(onClick = { cloudVm.approveTeamProject(activeTeam.id, sp.id, "CHANGES_REQUESTED") }) {
+                                                                Text("Request Changes")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            KairoSectionCard(title = "Timeline Review Notes") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = reviewTimestampSec,
+                                        onValueChange = { reviewTimestampSec = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Sec") },
+                                        singleLine = true,
+                                        modifier = Modifier.width(74.dp),
+                                    )
+                                    OutlinedTextField(
+                                        value = reviewNote,
+                                        onValueChange = { reviewNote = it },
+                                        label = { Text("Timestamped review note") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Button(onClick = {
+                                        val projId = (teamProjectsState as? CloudUiState.Success)?.data?.firstOrNull()?.id ?: activeTeam.id
+                                        val ms = (reviewTimestampSec.toLongOrNull() ?: 0L) * 1000L
+                                        if (reviewNote.isNotBlank()) {
+                                            cloudVm.addTeamTimelineComment(activeTeam, projId, ms, reviewNote)
+                                            reviewNote = ""
+                                        }
+                                    }) { Text("Post") }
+                                }
+                                val comments = (teamCommentsState as? CloudUiState.Success)?.data.orEmpty()
+                                comments.forEach { c ->
+                                    Text("[${formatTimecode(c.timestampMs)}] ${c.authorName}: ${c.body}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateTeam) {
+        var name by remember { mutableStateOf("") }
+        var desc by remember { mutableStateOf("AMV Collaboration Crew") }
+        AlertDialog(
+            onDismissRequest = { showCreateTeam = false },
+            title = { Text("Create Team Workspace") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Team Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    cloudVm.createTeam(name, desc)
+                    showCreateTeam = false
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateTeam = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun NotificationsScreen(
+    cloudVm: CloudEcosystemViewModel?,
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+) {
+    if (cloudVm == null) {
+        GoogleSignInGateCard(
+            featureTitle = "Creator Notifications",
+            featureDescription = "Sign in with Google to receive team review alerts, template updates, and community reactions.",
+            onSignInClick = onSignInClick,
+        )
+        return
+    }
+    val state by cloudVm.notificationsState.collectAsStateWithLifecycle()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { Text("Activity & Notifications", style = MaterialTheme.typography.headlineMedium) }
+        when (val st = state) {
+            is CloudUiState.Loading -> item { CircularProgressIndicator() }
+            is CloudUiState.Error -> item { KairoSectionCard(title = "Error") { Text(st.message, color = LocalKairoColors.current.error) } }
+            is CloudUiState.Success -> {
+                if (st.data.isEmpty()) {
+                    item {
+                        KairoSectionCard(title = "All Caught Up", subtitle = "No unread team reviews or community activity yet.") {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                } else {
+                    items(st.data, key = { it.id }) { notif ->
+                        KairoSectionCard(
+                            title = notif.title,
+                            subtitle = notif.type,
+                            trailing = {
+                                if (!notif.readFlag) {
+                                    TextButton(onClick = { cloudVm.markNotificationRead(notif.id) }) { Text("Mark Read") }
+                                } else {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Read", tint = LocalKairoColors.current.success)
+                                }
+                            },
+                        ) {
+                            Text(notif.body, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProfileScreen(
+    currentUid: String?,
+    currentEmail: String?,
+    localProjects: List<ProjectEntity>,
+    cloudVm: CloudEcosystemViewModel?,
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+    onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
+    onRestoreCloudBackup: (title: String, json: String) -> Unit,
+    onStatusToast: (String) -> Unit,
+) {
+    if (cloudVm == null || currentUid == null) {
+        GoogleSignInGateCard(
+            featureTitle = "Creator Profile & Cloud Backups",
+            featureDescription = "Sign in with Google to customize your creator bio, track post analytics, and sync timeline project backups across devices.",
+            onSignInClick = onSignInClick,
+        )
+        return
+    }
+
+    val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(msg) {
+        msg?.let {
+            onStatusToast(it)
+            cloudVm.clearMessage()
+        }
+    }
+
+    val profileState by cloudVm.profileState.collectAsStateWithLifecycle()
+    val syncedState by cloudVm.syncedProjectsState.collectAsStateWithLifecycle()
+    var showEditProfile by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            when (val pst = profileState) {
+                is CloudUiState.Loading -> CircularProgressIndicator()
+                is CloudUiState.Error -> KairoSectionCard(title = "Profile Error") { Text(pst.message) }
+                is CloudUiState.Success -> {
+                    val p = pst.data
+                    KairoSectionCard(
+                        title = p?.displayName ?: "KAIRO Creator",
+                        subtitle = "${p?.handle ?: "@creator"} • ${currentEmail ?: currentUid}",
+                        trailing = {
+                            OutlinedButton(onClick = { showEditProfile = true }) { Text("Edit") }
+                        },
+                    ) {
+                        Text(p?.bio ?: "Editing on KAIRO Mobile Workstation", style = MaterialTheme.typography.bodyMedium)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KairoMetricBadge("${p?.followerCount ?: 0} Followers")
+                            KairoMetricBadge("${p?.totalViews ?: 0} Views")
+                            KairoMetricBadge("${p?.totalLikes ?: 0} Likes")
+                            KairoMetricBadge("${p?.totalDownloads ?: 0} Downloads")
+                        }
+                    }
+
+                    if (showEditProfile) {
+                        var name by remember { mutableStateOf(p?.displayName ?: "KAIRO Creator") }
+                        var handle by remember { mutableStateOf(p?.handle ?: "@kairo_creator") }
+                        var bio by remember { mutableStateOf(p?.bio ?: "") }
+                        var publicProfile by remember { mutableStateOf(p?.profilePublic ?: true) }
+                        AlertDialog(
+                            onDismissRequest = { showEditProfile = false },
+                            title = { Text("Edit Creator Profile") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true)
+                                    OutlinedTextField(value = handle, onValueChange = { handle = it }, label = { Text("Handle") }, singleLine = true)
+                                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("Bio") })
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Public Creator Profile")
+                                        Switch(checked = publicProfile, onCheckedChange = { publicProfile = it })
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    cloudVm.updateProfile(name, handle, bio, publicProfile)
+                                    showEditProfile = false
+                                }) { Text("Save") }
+                            },
+                            dismissButton = { TextButton(onClick = { showEditProfile = false }) { Text("Cancel") } },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            KairoSectionCard(title = "Sync Local Projects to Cloud", subtitle = "Backs up non-destructive timeline JSON & settings") {
+                if (localProjects.isEmpty()) {
+                    Text("No local projects to back up.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    localProjects.take(6).forEach { lp ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${lp.title} (rev ${lp.revision})", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { cloudVm.syncLocalProjectBackup(lp) }) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Backup")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            when (val sst = syncedState) {
+                is CloudUiState.Loading -> CircularProgressIndicator()
+                is CloudUiState.Error -> KairoSectionCard(title = "Sync Error") { Text(sst.message) }
+                is CloudUiState.Success -> {
+                    KairoSectionCard(title = "Cloud Project Backups (${sst.data.size})") {
+                        if (sst.data.isEmpty()) {
+                            Text("No cloud backups stored yet.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            sst.data.forEach { sp ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(sp.title, style = MaterialTheme.typography.titleSmall)
+                                        Text("rev ${sp.revision} • ${sp.clipCount} clips • ${sp.aspectRatio}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = { onRestoreCloudBackup(sp.title, sp.timelineJson) }) {
+                                        Text("Restore Local")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            KairoSectionCard(title = "Account Controls") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSignOutClick,
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("profile_sign_out_button"),
+                    ) {
+                        Text("Sign Out")
+                    }
+                    Button(
+                        onClick = { showDeleteConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = LocalKairoColors.current.error),
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("profile_delete_account_button"),
+                    ) {
+                        Text("Delete Account")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Cloud Account?") },
+            text = { Text("This deletes your Firestore profile, notifications, bookmarks, and synced cloud backups. Local projects remain on your device.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteAccountClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LocalKairoColors.current.error),
+                ) { Text("Delete Permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } },
+        )
+    }
+}

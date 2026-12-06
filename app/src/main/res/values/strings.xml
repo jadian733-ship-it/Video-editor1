@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">KAIRO</string>
+    <string name="kairo_tagline">Video Editor &amp; AMV Workstation</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_amv">AMV</string>
+    <string name="nav_templates">Templates</string>
+    <string name="nav_community">Community</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_effects">Effects</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_teams">Teams</string>
+    <string name="nav_plugins">Plugins</string>
+    <string name="nav_notifications">Alerts</string>
+    <string name="nav_profile">Profile</string>
+    <string name="action_new_project">New Project</string>
+    <string name="action_command_palette">Command Palette</string>
+    <string name="action_sign_in_google">Sign in with Google</string>
+</resources>

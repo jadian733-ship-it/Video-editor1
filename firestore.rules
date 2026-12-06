@@ -1,0 +1,215 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function teamRole(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId)).data.memberRoles[request.auth.uid];
+    }
+
+    match /creator_profiles/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId)
+        && incoming().uid == userId
+        && validString(incoming().displayName, 1, 40)
+        && validString(incoming().handle, 2, 30)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isOwner(userId)
+        && incoming().uid == existing().uid
+        && validString(incoming().displayName, 1, 40)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/notifications/{notifId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && incoming().userId == userId
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if isOwner(userId)
+        && incoming().userId == existing().userId;
+    }
+
+    match /users/{userId}/synced_projects/{projectId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && incoming().userId == userId
+        && validString(incoming().title, 1, 80)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isOwner(userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /posts/{postId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().authorUid == request.auth.uid
+        && validString(incoming().title, 2, 90)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && (
+        (existing().authorUid == request.auth.uid
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount', 'commentCount', 'updatedAt'])
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+      );
+      allow delete: if isSignedIn() && existing().authorUid == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn()
+          && incoming().authorUid == request.auth.uid
+          && validString(incoming().body, 1, 300)
+          && incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow delete: if isSignedIn() && existing().authorUid == request.auth.uid;
+      }
+
+      match /reactions/{userId} {
+        allow get, list: if isSignedIn();
+        allow create, delete: if isOwner(userId);
+      }
+    }
+
+    match /templates/{templateId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().authorUid == request.auth.uid
+        && validString(incoming().title, 2, 80)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && (
+        (existing().authorUid == request.auth.uid
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'ratingSum', 'ratingCount', 'updatedAt'])
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+      );
+      allow delete: if isSignedIn() && existing().authorUid == request.auth.uid;
+
+      match /reviews/{userId} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isOwner(userId)
+          && incoming().authorUid == userId
+          && incoming().stars is int
+          && incoming().stars >= 1 && incoming().stars <= 5;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /teams/{teamId} {
+      allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn()
+        && incoming().ownerUid == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().memberRoles[request.auth.uid] == 'OWNER'
+        && validString(incoming().name, 2, 60)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn()
+        && request.auth.uid in existing().memberUids
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        && (
+          existing().memberRoles[request.auth.uid] in ['OWNER', 'ADMIN']
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sharedProjectCount', 'updatedAt'])
+            && existing().memberRoles[request.auth.uid] in ['OWNER', 'ADMIN', 'EDITOR'])
+        );
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      match /shared_projects/{projectId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn()
+          && request.auth.uid in incoming().memberUids
+          && teamRole(teamId) in ['OWNER', 'ADMIN', 'EDITOR']
+          && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow update: if isSignedIn()
+          && request.auth.uid in existing().memberUids
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+          && (
+            teamRole(teamId) in ['OWNER', 'ADMIN', 'EDITOR']
+            || (teamRole(teamId) in ['OWNER', 'ADMIN', 'REVIEWER']
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && teamRole(teamId) in ['OWNER', 'ADMIN'];
+      }
+
+      match /timeline_comments/{commentId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn()
+          && request.auth.uid in incoming().memberUids
+          && incoming().authorUid == request.auth.uid
+          && teamRole(teamId) in ['OWNER', 'ADMIN', 'EDITOR', 'REVIEWER']
+          && incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow delete: if isSignedIn() && existing().authorUid == request.auth.uid;
+      }
+
+      match /snapshots/{snapshotId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn()
+          && request.auth.uid in incoming().memberUids
+          && incoming().authorUid == request.auth.uid
+          && teamRole(teamId) in ['OWNER', 'ADMIN', 'EDITOR']
+          && incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      }
+    }
+
+    match /plugins/{pluginId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().authorUid == request.auth.uid
+        && validString(incoming().name, 2, 60)
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time
+        && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && (
+        (existing().authorUid == request.auth.uid
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['installCount', 'updatedAt'])
+          && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)
+      );
+      allow delete: if isSignedIn() && existing().authorUid == request.auth.uid;
+    }
+
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && incoming().reporterUid == request.auth.uid
+        && incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow get, list: if isSignedIn() && existing().reporterUid == request.auth.uid;
+    }
+  }
+}

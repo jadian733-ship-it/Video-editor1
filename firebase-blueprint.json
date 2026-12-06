@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "CreatorProfile": {
+      "title": "CreatorProfile",
+      "description": "Public creator profile and analytics summary",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "handle": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bio": { "type": "string" },
+        "roleLabel": { "type": "string" },
+        "profilePublic": { "type": "boolean" },
+        "followerCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "totalViews": { "type": "integer" },
+        "totalLikes": { "type": "integer" },
+        "totalDownloads": { "type": "integer" }
+      },
+      "required": ["uid", "handle", "displayName"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Creator community edit showcase or discussion post",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "title": { "type": "string" },
+        "caption": { "type": "string" },
+        "category": { "type": "string" },
+        "aspectRatio": { "type": "string" },
+        "likeCount": { "type": "integer" },
+        "commentCount": { "type": "integer" }
+      },
+      "required": ["authorUid", "title", "category"]
+    },
+    "TemplateListing": {
+      "title": "TemplateListing",
+      "description": "Editable AMV/project/effect/LUT template marketplace listing",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "version": { "type": "string" },
+        "minEngineApi": { "type": "integer" },
+        "payloadJson": { "type": "string" },
+        "downloadCount": { "type": "integer" }
+      },
+      "required": ["authorUid", "title", "category", "version"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Collaborative team with RBAC memberRoles",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberRoles": { "type": "object" }
+      },
+      "required": ["name", "ownerUid", "memberUids", "memberRoles"]
+    },
+    "PluginPackage": {
+      "title": "PluginPackage",
+      "description": "Signed declarative JSON/GLSL plugin manifest",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "version": { "type": "string" },
+        "sha256Digest": { "type": "string" },
+        "capabilitiesCsv": { "type": "string" },
+        "manifestJson": { "type": "string" }
+      },
+      "required": ["authorUid", "name", "category", "sha256Digest"]
+    }
+  },
+  "firestore": {
+    "/creator_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Creator profiles keyed by Firebase Auth UID"
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "description": "Private user notifications"
+    },
+    "/users/{userId}/synced_projects/{projectId}": {
+      "description": "User-owned cloud project metadata backups"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "description": "User-owned saved post bookmarks"
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Community showcase posts"
+    },
+    "/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/TemplateListing" },
+      "description": "Template marketplace listings"
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Collaborative teams and shared workspaces"
+    },
+    "/plugins/{pluginId}": {
+      "schema": { "$ref": "#/entities/PluginPackage" },
+      "description": "Sandboxed declarative plugin registry"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+package com.example
+
+import android.app.Application
+import com.example.auth.KairoAuthManager
+import com.example.core.diagnostics.DeviceDiagnosticsEngine
+import com.example.data.local.KairoDatabase
+import com.example.data.local.LocalProjectRepository
+import com.example.data.prefs.KairoPreferencesRepository
+import com.example.data.remote.CloudEcosystemRepository
+import com.example.media.KairoCompositionBuilder
+import com.example.media.KairoExportManager
+import com.example.media.MediaAssetAnalyzer
+import com.example.media.VoiceoverRecorder
+import com.example.plugins.PluginSandboxEngine
+import com.example.updates.GitHubReleasesUpdater
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+class KairoAppContainer(application: Application) {
+    val database: KairoDatabase by lazy { KairoDatabase.build(application) }
+    val preferencesRepository: KairoPreferencesRepository by lazy { KairoPreferencesRepository(application) }
+    val localProjectRepository: LocalProjectRepository by lazy { LocalProjectRepository(database) }
+    val diagnosticsEngine: DeviceDiagnosticsEngine by lazy { DeviceDiagnosticsEngine(application) }
+    val mediaAnalyzer: MediaAssetAnalyzer by lazy { MediaAssetAnalyzer(application, database.mediaAssetDao()) }
+    val compositionBuilder: KairoCompositionBuilder by lazy { KairoCompositionBuilder(application) }
+    val exportManager: KairoExportManager by lazy {
+        KairoExportManager(application, database.exportJobDao(), localProjectRepository, compositionBuilder)
+    }
+    val voiceoverRecorder: VoiceoverRecorder by lazy { VoiceoverRecorder(application) }
+    val pluginSandboxEngine: PluginSandboxEngine by lazy { PluginSandboxEngine(database.pluginDao(), database.auditLogDao()) }
+    val releasesUpdater: GitHubReleasesUpdater by lazy { GitHubReleasesUpdater(application) }
+
+    val firestoreDb: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))
+    }
+    val authManager: KairoAuthManager by lazy { KairoAuthManager(Firebase.auth) }
+    val cloudRepository: CloudEcosystemRepository by lazy {
+        CloudEcosystemRepository(firestoreDb, Firebase.auth)
+    }
+}
+
+class KairoApplication : Application() {
+    lateinit var container: KairoAppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = KairoAppContainer(this)
+    }
+}

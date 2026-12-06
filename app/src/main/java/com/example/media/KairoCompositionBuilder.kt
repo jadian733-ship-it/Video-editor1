@@ -1,0 +1,210 @@
+package com.example.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import com.example.core.model.PreviewQualityTier
+import com.example.core.model.TimelineClip
+import com.example.core.model.TimelineProjectDocument
+import com.example.core.model.TrackType
+import com.example.data.local.MediaAssetEntity
+import java.io.File
+import java.io.FileOutputStream
+
+@OptIn(UnstableApi::class)
+class KairoCompositionBuilder(private val context: Context) {
+
+    fun buildComposition(
+        doc: TimelineProjectDocument,
+        assets: List<MediaAssetEntity>,
+        previewQuality: PreviewQualityTier = PreviewQualityTier.NATIVE,
+        useProxyUris: Boolean = false,
+    ): Composition? {
+        val visibleTracks = doc.tracks.filterNot { it.hidden }.associateBy { it.id }
+        val soloTrackIds = doc.tracks.filter { it.solo }.map { it.id }.toSet()
+        val assetByUri = assets.associateBy { it.uriString }
+
+        val targetHeight = when (previewQuality) {
+            PreviewQualityTier.PROXY_540P -> 540
+            PreviewQualityTier.AUTO_ADAPTIVE -> 720
+            PreviewQualityTier.HD_720P -> 720
+            PreviewQualityTier.NATIVE -> doc.targetHeight.coerceIn(480, 2160)
+        }
+        val targetWidth = ((targetHeight.toFloat() * doc.aspectRatio.widthRatio) / doc.aspectRatio.heightRatio)
+            .toInt()
+            .coerceAtLeast(320)
+
+        // Separate primary visual clips (VIDEO/IMAGE) and audio clips (AUDIO)
+        val visualClips = doc.clips
+            .filter { it.trackId in visibleTracks && (it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.TEXT) }
+            .sortedBy { it.startTimeMs }
+
+        val textClips = doc.clips
+            .filter { it.trackId in visibleTracks && it.mediaType == TrackType.TEXT && it.textConfig != null }
+
+        val audioClips = doc.clips
+            .filter {
+                val track = visibleTracks[it.trackId]
+                track != null && it.mediaType == TrackType.AUDIO && it.mediaUri != null &&
+                    (!track.muted) && (soloTrackIds.isEmpty() || track.id in soloTrackIds)
+            }
+            .sortedBy { it.startTimeMs }
+
+        val primaryEditedItems = mutableListOf<EditedMediaItem>()
+
+        visualClips.filter { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE }.forEach { clip ->
+            val rawUri = clip.mediaUri ?: return@forEach
+            val resolvedUri = if (useProxyUris) assetByUri[rawUri]?.proxyUriString ?: rawUri else rawUri
+            if (!isUriReadable(resolvedUri)) return@forEach
+
+            val activeTexts = textClips.filter {
+                it.startTimeMs < clip.startTimeMs + clip.durationMs &&
+                    it.startTimeMs + it.durationMs > clip.startTimeMs
+            }
+
+            val videoEffects = KairoVideoEffectFactory.buildEffectsForClip(
+                clip = clip,
+                targetWidth = targetWidth,
+                targetHeight = targetHeight,
+                sideBySideCompare = doc.sideBySideCompare,
+                compareSplitFraction = doc.compareSplitFraction,
+            ).toMutableList()
+
+            activeTexts.forEach { txtClip ->
+                txtClip.textConfig?.let { cfg ->
+                    val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(cfg, targetWidth, targetHeight)
+                    videoEffects.add(OverlayEffect(listOf(androidx.media3.effect.BitmapOverlay.createStaticBitmapOverlay(bmp))))
+                }
+            }
+
+            if (clip.speed != 1f) {
+                videoEffects.add(SpeedChangeEffect(clip.speed.coerceIn(0.25f, 4f)))
+            }
+
+            val track = visibleTracks[clip.trackId]
+            val trackMuted = track?.muted == true || (soloTrackIds.isNotEmpty() && clip.trackId !in soloTrackIds)
+            val effectiveMix = if (trackMuted) clip.audioMix.copy(muted = true) else clip.audioMix
+            val audioProcessors: List<AudioProcessor> = if (clip.mediaType == TrackType.VIDEO) {
+                listOf(KairoDspAudioProcessor(effectiveMix, clip.durationMs))
+            } else {
+                emptyList()
+            }
+
+            val mediaItemBuilder = MediaItem.Builder().setUri(resolvedUri)
+            if (clip.mediaType == TrackType.IMAGE) {
+                mediaItemBuilder.setImageDurationMs(clip.durationMs.coerceAtLeast(300L))
+            } else {
+                mediaItemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clip.sourceTrimStartMs.coerceAtLeast(0L))
+                        .setEndPositionMs((clip.sourceTrimStartMs + clip.durationMs).coerceAtLeast(clip.sourceTrimStartMs + 250L))
+                        .build()
+                )
+            }
+
+            val itemBuilder = EditedMediaItem.Builder(mediaItemBuilder.build())
+                .setEffects(Effects(audioProcessors, videoEffects))
+
+            if (clip.mediaType == TrackType.IMAGE) {
+                itemBuilder.setFrameRate(doc.targetFps.coerceIn(24, 60))
+            } else if (trackMuted) {
+                itemBuilder.setRemoveAudio(true)
+            }
+
+            primaryEditedItems.add(itemBuilder.build())
+        }
+
+        // If user only has text clips or audio without video, synthesize a crisp graphite canvas image so preview & export stay 100% functional
+        if (primaryEditedItems.isEmpty() && (textClips.isNotEmpty() || audioClips.isNotEmpty())) {
+            val blankUri = ensureGraphiteCanvasImage(doc.projectId, targetWidth, targetHeight)
+            val durationMs = doc.totalDurationMs.coerceIn(1_000L, 60_000L)
+            val canvasEffects = mutableListOf<androidx.media3.common.Effect>()
+            textClips.firstOrNull()?.textConfig?.let { cfg ->
+                val bmp = KairoVideoEffectFactory.renderTextOverlayBitmap(cfg, targetWidth, targetHeight)
+                canvasEffects.add(OverlayEffect(listOf(androidx.media3.effect.BitmapOverlay.createStaticBitmapOverlay(bmp))))
+            }
+            canvasEffects.add(Presentation.createForHeight(targetHeight))
+
+            val canvasItem = EditedMediaItem.Builder(
+                MediaItem.Builder()
+                    .setUri(blankUri)
+                    .setImageDurationMs(durationMs)
+                    .build()
+            )
+                .setFrameRate(doc.targetFps.coerceIn(24, 60))
+                .setEffects(Effects(emptyList(), canvasEffects))
+                .build()
+            primaryEditedItems.add(canvasItem)
+        }
+
+        if (primaryEditedItems.isEmpty() && audioClips.isEmpty()) {
+            return null
+        }
+
+        val sequences = mutableListOf<EditedMediaItemSequence>()
+        if (primaryEditedItems.isNotEmpty()) {
+            sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(primaryEditedItems))
+        }
+
+        if (audioClips.isNotEmpty()) {
+            val audioEditedItems = audioClips.mapNotNull { clip ->
+                val uriStr = clip.mediaUri ?: return@mapNotNull null
+                if (!isUriReadable(uriStr)) return@mapNotNull null
+                val item = MediaItem.Builder()
+                    .setUri(uriStr)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(clip.sourceTrimStartMs.coerceAtLeast(0L))
+                            .setEndPositionMs((clip.sourceTrimStartMs + clip.durationMs).coerceAtLeast(clip.sourceTrimStartMs + 250L))
+                            .build()
+                    )
+                    .build()
+                EditedMediaItem.Builder(item)
+                    .setEffects(Effects(listOf(KairoDspAudioProcessor(clip.audioMix, clip.durationMs)), emptyList()))
+                    .build()
+            }
+            if (audioEditedItems.isNotEmpty()) {
+                sequences.add(EditedMediaItemSequence.withAudioFrom(audioEditedItems))
+            }
+        }
+
+        if (sequences.isEmpty()) return null
+        return Composition.Builder(sequences).build()
+    }
+
+    private fun isUriReadable(uriString: String): Boolean {
+        val uri = Uri.parse(uriString)
+        if (uri.scheme == "file") return uri.path?.let { File(it).exists() } == true
+        return runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun ensureGraphiteCanvasImage(projectId: String, width: Int, height: Int): String {
+        val dir = File(context.cacheDir, "canvas").apply { mkdirs() }
+        val file = File(dir, "canvas_${projectId}_${width}x${height}.png")
+        if (!file.exists()) {
+            val bmp = Bitmap.createBitmap(width.coerceIn(320, 1280), height.coerceIn(180, 720), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.rgb(20, 22, 27))
+            FileOutputStream(file).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            bmp.recycle()
+        }
+        return Uri.fromFile(file).toString()
+    }
+}

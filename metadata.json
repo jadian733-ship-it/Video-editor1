@@ -1,0 +1,6 @@
+{
+  "name": "KAIRO",
+  "description": "Native Android multi-track video editor, OpenGL ES compositor, AMV studio, audio DSP, and creator collaboration ecosystem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
