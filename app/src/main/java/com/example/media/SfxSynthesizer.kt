@@ -23,6 +23,10 @@ enum class SfxPreset(
     GLITCH_ZAP("Cyber Glitch Zap", 480L, "GLITCH"),
     AMV_SNARE("AMV Punch Snare", 380L, "HIT"),
     CRYSTAL_CHIME("Crystal Flash Chime", 750L, "CHIME"),
+    SUB_BOOM("808 Cinematic Boom", 1_350L, "808"),
+    TAPE_STOP("Vinyl Tape Stop", 950L, "STOP"),
+    ANIME_SHING("Katana Shing", 620L, "SFX"),
+    VINYL_CRACKLE("Lo-Fi Crackle Bed", 1_600L, "LOFI"),
 }
 
 object SfxSynthesizer {
@@ -45,6 +49,7 @@ object SfxSynthesizer {
         val sampleCount = ((SAMPLE_RATE * preset.durationMs) / 1000L).toInt().coerceAtLeast(1000)
         val out = ShortArray(sampleCount)
         val rng = Random(preset.ordinal * 997 + 42)
+        var phaseAcc = 0.0
 
         for (i in 0 until sampleCount) {
             val t = i.toDouble() / SAMPLE_RATE
@@ -55,6 +60,10 @@ object SfxSynthesizer {
                 SfxPreset.GLITCH_ZAP -> exp(-progress * 5.0)
                 SfxPreset.AMV_SNARE -> exp(-progress * 8.5)
                 SfxPreset.CRYSTAL_CHIME -> exp(-progress * 4.2) * (1.0 - exp(-t * 160.0))
+                SfxPreset.SUB_BOOM -> exp(-progress * 2.5) * (1.0 - exp(-t * 220.0))
+                SfxPreset.TAPE_STOP -> (1.0 - progress * 0.85) * (1.0 - (progress - 0.90).coerceAtLeast(0.0) * 10.0).coerceIn(0.0, 1.0)
+                SfxPreset.ANIME_SHING -> exp(-progress * 5.2) * (1.0 - exp(-t * 320.0))
+                SfxPreset.VINYL_CRACKLE -> (1.0 - exp(-t * 40.0)) * (1.0 - (progress - 0.90).coerceAtLeast(0.0) * 10.0).coerceIn(0.0, 1.0)
             }
 
             val rawSample = when (preset) {
@@ -87,6 +96,32 @@ object SfxSynthesizer {
                     val f2 = sin(2.0 * PI * 1318.5 * t) * 0.35
                     val f3 = sin(2.0 * PI * 1760.0 * t) * 0.25
                     (f1 + f2 + f3) * env
+                }
+                SfxPreset.SUB_BOOM -> {
+                    val instFreq = 95.0 * exp(-progress * 4.2) + 38.0
+                    phaseAcc += 2.0 * PI * instFreq / SAMPLE_RATE
+                    val fund = sin(phaseAcc)
+                    val harm2 = sin(phaseAcc * 2.0) * exp(-progress * 6.0) * 0.25
+                    (fund * 0.85 + harm2) * env
+                }
+                SfxPreset.TAPE_STOP -> {
+                    val instFreq = 520.0 * (1.0 - progress * 0.92).coerceAtLeast(0.05)
+                    phaseAcc += 2.0 * PI * instFreq / SAMPLE_RATE
+                    val wave = sin(phaseAcc) * 0.65 + sin(phaseAcc * 2.0) * 0.22
+                    wave * env
+                }
+                SfxPreset.ANIME_SHING -> {
+                    val mod = sin(2.0 * PI * 240.0 * t) * 2.5
+                    val metallic = sin(2.0 * PI * 2650.0 * t + mod) * 0.55 +
+                        sin(2.0 * PI * 4180.0 * t) * 0.35
+                    val hiss = (rng.nextDouble() * 2.0 - 1.0) * exp(-progress * 10.0) * 0.25
+                    (metallic + hiss) * env
+                }
+                SfxPreset.VINYL_CRACKLE -> {
+                    val hum = sin(2.0 * PI * 60.0 * t) * 0.08
+                    val dust = (rng.nextDouble() * 2.0 - 1.0) * 0.07
+                    val pop = if (rng.nextDouble() > 0.994) (rng.nextDouble() * 2.0 - 1.0) * 0.75 else 0.0
+                    (hum + dust + pop) * env
                 }
             }
 

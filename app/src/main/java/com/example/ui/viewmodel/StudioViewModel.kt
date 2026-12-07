@@ -79,6 +79,8 @@ data class StudioUiState(
     val renderDoctorReport: RenderDoctorReport? = null,
     val copiedKeyframes: List<KeyframePoint> = emptyList(),
     val copiedEffectStack: List<EffectNode> = emptyList(),
+    val copiedColourGrade: ColourGradeConfig? = null,
+    val copiedAudioMix: AudioMixConfig? = null,
     val statusNotice: String? = null,
     val lastSyncedRevision: Long = 0L,
 ) {
@@ -470,6 +472,160 @@ class StudioViewModel(
         commitDocument(TimelineEngine.slideClip(_uiState.value.document, clip.id, deltaMs))
     }
 
+    fun nudgeSelected(deltaMs: Long) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(TimelineEngine.nudgeClip(_uiState.value.document, clip.id, deltaMs), actionLabel = "Nudge ${deltaMs}ms")
+    }
+
+    fun alignSelectedToPlayhead() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(
+            TimelineEngine.alignClipToPlayhead(_uiState.value.document, clip.id, _uiState.value.playheadMs),
+            actionLabel = "Align to Playhead",
+        )
+    }
+
+    fun moveSelectedToTrackDirection(direction: Int) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val next = TimelineEngine.moveClipToAdjacentTrack(_uiState.value.document, clip.id, direction)
+        if (next != _uiState.value.document) {
+            val moved = next.clips.firstOrNull { it.id == clip.id }
+            _uiState.value = _uiState.value.copy(selectedTrackId = moved?.trackId ?: _uiState.value.selectedTrackId)
+            commitDocument(next, actionLabel = "Move Clip Track")
+        } else {
+            _uiState.value = _uiState.value.copy(statusNotice = "No unlocked compatible track in that direction")
+        }
+    }
+
+    fun trimStartToPlayhead() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(
+            TimelineEngine.trimStartToPlayhead(
+                _uiState.value.document,
+                clip.id,
+                _uiState.value.playheadMs,
+                _uiState.value.document.rippleModeEnabled,
+            ),
+            actionLabel = "Trim In to Playhead",
+        )
+    }
+
+    fun trimEndToPlayhead() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(
+            TimelineEngine.trimEndToPlayhead(
+                _uiState.value.document,
+                clip.id,
+                _uiState.value.playheadMs,
+                _uiState.value.document.rippleModeEnabled,
+            ),
+            actionLabel = "Trim Out to Playhead",
+        )
+    }
+
+    fun splitAllAtPlayhead() {
+        val next = TimelineEngine.splitAllTracksAt(_uiState.value.document, _uiState.value.playheadMs)
+        if (next != _uiState.value.document) {
+            commitDocument(next, actionLabel = "Blade All Tracks")
+            _uiState.value = _uiState.value.copy(statusNotice = "Split all unlocked clips at playhead")
+        } else {
+            _uiState.value = _uiState.value.copy(statusNotice = "Move playhead inside clips to Blade All")
+        }
+    }
+
+    fun extractLoopRange() {
+        val doc = _uiState.value.document
+        if (doc.loopEndMs <= doc.loopStartMs + 50L) {
+            _uiState.value = _uiState.value.copy(statusNotice = "Set Loop In/Out points first to extract a range")
+            return
+        }
+        commitDocument(TimelineEngine.extractLoopRange(doc), actionLabel = "Extract Loop Range")
+        _uiState.value = _uiState.value.copy(statusNotice = "Extracted timeline range ${doc.loopStartMs}ms–${doc.loopEndMs}ms")
+    }
+
+    fun duplicateSelectedAsOverlay() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val next = TimelineEngine.duplicateClipAsOverlay(_uiState.value.document, clip.id)
+        commitDocument(next, actionLabel = "Duplicate as PiP Overlay")
+        next.clips.lastOrNull()?.let { selectClip(it.id) }
+        _uiState.value = _uiState.value.copy(statusNotice = "Created Picture-in-Picture overlay duplicate")
+    }
+
+    fun selectAllOnTrack(trackId: String = _uiState.value.selectedTrackId) {
+        val ids = _uiState.value.document.clips.filter { it.trackId == trackId }.map { it.id }.toSet()
+        _uiState.value = _uiState.value.copy(
+            selectedClipIds = ids,
+            statusNotice = "Selected ${ids.size} clip(s) on track",
+        )
+    }
+
+    fun selectClipsAfterPlayhead() {
+        val p = _uiState.value.playheadMs
+        val ids = _uiState.value.document.clips.filter { it.startTimeMs + it.durationMs > p }.map { it.id }.toSet()
+        _uiState.value = _uiState.value.copy(
+            selectedClipIds = ids,
+            statusNotice = "Selected ${ids.size} clip(s) from playhead forward",
+        )
+    }
+
+    fun zoomToFitTimeline() {
+        val durSec = (_uiState.value.document.totalDurationMs / 1000f).coerceAtLeast(3f)
+        val idealZoom = (6.5f / durSec).coerceIn(0.4f, 3.2f)
+        _uiState.value = _uiState.value.copy(timelineZoom = idealZoom, statusNotice = "Zoom fitted to timeline (${durSec.toInt()}s)")
+    }
+
+    fun jumpToMarker(next: Boolean) {
+        val markers = _uiState.value.document.markers.sortedBy { it.timeMs }
+        if (markers.isEmpty()) {
+            _uiState.value = _uiState.value.copy(statusNotice = "No markers on timeline")
+            return
+        }
+        val cur = _uiState.value.playheadMs
+        val target = if (next) {
+            markers.firstOrNull { it.timeMs > cur + 20L } ?: markers.first()
+        } else {
+            markers.lastOrNull { it.timeMs < cur - 20L } ?: markers.last()
+        }
+        setPlayheadMs(target.timeMs)
+    }
+
+    fun snapPlayheadToNearestBeat() {
+        val beats = _uiState.value.document.markers.filter { it.isBeatMarker }
+        if (beats.isEmpty()) {
+            val step = (60_000.0 / _uiState.value.document.bpm.coerceIn(40f, 240f)).toLong().coerceAtLeast(250L)
+            val snapped = ((_uiState.value.playheadMs + step / 2) / step) * step
+            setPlayheadMs(snapped)
+        } else {
+            val cur = _uiState.value.playheadMs
+            val nearest = beats.minByOrNull { kotlin.math.abs(it.timeMs - cur) } ?: return
+            setPlayheadMs(nearest.timeMs)
+        }
+    }
+
+    fun autoAlignClipsToBeatGrid() {
+        val next = TimelineEngine.autoAlignClipsToBeatGrid(_uiState.value.document)
+        commitDocument(next, actionLabel = "Auto Beat-Cut Sync")
+        _uiState.value = _uiState.value.copy(statusNotice = "Aligned primary video cuts to beat grid")
+    }
+
+    fun deleteMarker(markerId: String) {
+        commitDocument(TimelineEngine.deleteMarker(_uiState.value.document, markerId), rebuildMedia = false, actionLabel = "Delete Marker")
+    }
+
+    fun deleteTrack(trackId: String) {
+        val next = TimelineEngine.deleteTrack(_uiState.value.document, trackId)
+        if (next != _uiState.value.document) {
+            commitDocument(next, actionLabel = "Delete Track")
+        } else {
+            _uiState.value = _uiState.value.copy(statusNotice = "Primary track cannot be deleted")
+        }
+    }
+
+    fun clearAllSoloAndMute() {
+        commitDocument(TimelineEngine.clearAllSoloAndMute(_uiState.value.document), actionLabel = "Clear Solo & Mute")
+        _uiState.value = _uiState.value.copy(statusNotice = "Cleared all track mute & solo flags")
+    }
+
     fun detachAudioFromSelected() {
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(TimelineEngine.detachAudioFromVideoClip(_uiState.value.document, clip.id))
@@ -519,6 +675,18 @@ class StudioViewModel(
         commitDocument(TimelineEngine.toggleReverse(_uiState.value.document, clip.id))
     }
 
+    fun reverseSelectedKeyframes() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(TimelineEngine.reverseClipKeyframes(_uiState.value.document, clip.id), actionLabel = "Reverse Keyframes")
+        _uiState.value = _uiState.value.copy(statusNotice = "Reversed keyframe timing for ${clip.title}")
+    }
+
+    fun applyMotionPreset(presetName: String) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(TimelineEngine.applyMotionPreset(_uiState.value.document, clip.id, presetName), actionLabel = "Motion $presetName")
+        _uiState.value = _uiState.value.copy(statusNotice = "Applied '$presetName' keyframes to ${clip.title}")
+    }
+
     fun updateTransform(transform: ClipTransform) {
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(TimelineEngine.updateTransform(_uiState.value.document, clip.id, transform), actionLabel = "Transform ${clip.title}")
@@ -544,6 +712,35 @@ class StudioViewModel(
         commitDocument(TimelineEngine.updateColourGrade(_uiState.value.document, clip.id, ColourGradeConfig()), actionLabel = "Reset Colour")
     }
 
+    fun copyColourGrade() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        _uiState.value = _uiState.value.copy(
+            copiedColourGrade = clip.colourGrade,
+            statusNotice = "Copied colour grade from ${clip.title}",
+        )
+    }
+
+    fun pasteColourGrade() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val grade = _uiState.value.copiedColourGrade ?: return
+        commitDocument(TimelineEngine.updateColourGrade(_uiState.value.document, clip.id, grade), actionLabel = "Paste Colour Grade")
+        _uiState.value = _uiState.value.copy(statusNotice = "Pasted colour grade onto ${clip.title}")
+    }
+
+    fun autoBalanceColourGrade() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val balanced = clip.colourGrade.copy(
+            exposure = 0.08f,
+            contrast = 1.14f,
+            highlights = -0.06f,
+            shadows = 0.12f,
+            saturation = 1.08f,
+            vibrance = 0.16f,
+        )
+        commitDocument(TimelineEngine.updateColourGrade(_uiState.value.document, clip.id, balanced), actionLabel = "Auto-Balance Colour")
+        _uiState.value = _uiState.value.copy(statusNotice = "Auto-balanced exposure, contrast, and vibrance")
+    }
+
     fun updateAudioMix(mix: AudioMixConfig) {
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, mix), actionLabel = "Audio Mix")
@@ -552,6 +749,37 @@ class StudioViewModel(
     fun resetAudioMix() {
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, AudioMixConfig()), actionLabel = "Reset Audio Mix")
+    }
+
+    fun copyAudioMix() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        _uiState.value = _uiState.value.copy(
+            copiedAudioMix = clip.audioMix,
+            statusNotice = "Copied audio mix & 5-band EQ",
+        )
+    }
+
+    fun pasteAudioMix() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val mix = _uiState.value.copiedAudioMix ?: return
+        commitDocument(TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, mix), actionLabel = "Paste Audio Mix")
+        _uiState.value = _uiState.value.copy(statusNotice = "Pasted audio mix onto ${clip.title}")
+    }
+
+    fun applyAudioMasteringPreset(presetName: String) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val m = clip.audioMix
+        val nextMix = when (presetName) {
+            "AMV Punch" -> m.copy(eq60HzDb = 4.5f, eq250HzDb = -2f, eq1kHzDb = 1.5f, eq4kHzDb = 3.5f, eq12kHzDb = 4f, limiterEnabled = true)
+            "Vocal Clarity" -> m.copy(eq60HzDb = -5f, eq250HzDb = -1.5f, eq1kHzDb = 2.5f, eq4kHzDb = 4.5f, eq12kHzDb = 2f, noiseGateThreshold = 0.04f, limiterEnabled = true)
+            "Deep Sub" -> m.copy(eq60HzDb = 6f, eq250HzDb = 2.5f, eq1kHzDb = -1f, eq4kHzDb = -1f, eq12kHzDb = 0f, limiterEnabled = true)
+            "Podcast Clean" -> m.copy(eq60HzDb = -6f, eq250HzDb = -1f, eq1kHzDb = 2f, eq4kHzDb = 3f, eq12kHzDb = 1f, noiseGateThreshold = 0.05f, delayMix = 0f, reverbMix = 0f, limiterEnabled = true)
+            "Lo-Fi Warm" -> m.copy(eq60HzDb = 2f, eq250HzDb = 3f, eq1kHzDb = 0f, eq4kHzDb = -3.5f, eq12kHzDb = -6f, reverbMix = 0.25f)
+            "Arena Space" -> m.copy(eq60HzDb = 3f, eq250HzDb = 0f, eq1kHzDb = 1f, eq4kHzDb = 2.5f, eq12kHzDb = 3.5f, delayMix = 0.3f, reverbMix = 0.45f, limiterEnabled = true)
+            else -> AudioMixConfig()
+        }
+        commitDocument(TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, nextMix), actionLabel = "Audio $presetName")
+        _uiState.value = _uiState.value.copy(statusNotice = "Applied '$presetName' EQ + DSP mastering")
     }
 
     fun normaliseSelectedAudio() {
@@ -639,6 +867,26 @@ class StudioViewModel(
         if (stack.isEmpty()) return
         commitDocument(TimelineEngine.pasteEffectStack(_uiState.value.document, clip.id, stack), actionLabel = "Paste FX Stack")
         _uiState.value = _uiState.value.copy(statusNotice = "Pasted ${stack.size} effect(s) onto ${clip.title}")
+    }
+
+    fun toggleSelectedEffectsBypass() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val next = TimelineEngine.toggleClipEffectsBypass(_uiState.value.document, clip.id)
+        commitDocument(next, actionLabel = "Toggle FX Bypass")
+        val bypassed = next.clips.firstOrNull { it.id == clip.id }?.effectsBypassed == true
+        _uiState.value = _uiState.value.copy(statusNotice = if (bypassed) "Shaders bypassed for ${clip.title}" else "Shaders active for ${clip.title}")
+    }
+
+    fun clearSelectedEffects() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(TimelineEngine.clearClipEffects(_uiState.value.document, clip.id), actionLabel = "Clear All FX")
+        _uiState.value = _uiState.value.copy(statusNotice = "Cleared all shaders on ${clip.title}")
+    }
+
+    fun applyShaderRecipe(recipeName: String) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        commitDocument(TimelineEngine.applyShaderRecipe(_uiState.value.document, clip.id, recipeName), actionLabel = "Recipe $recipeName")
+        _uiState.value = _uiState.value.copy(statusNotice = "Loaded '$recipeName' shader stack")
     }
 
     fun addAdjustmentLayerClip() {
@@ -959,6 +1207,13 @@ class StudioViewModel(
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(statusNotice = err.localizedMessage ?: "Export could not start")
             }
+        }
+    }
+
+    fun clearFinishedExports() {
+        viewModelScope.launch {
+            container.localProjectRepository.clearFinishedExports()
+            _uiState.value = _uiState.value.copy(statusNotice = "Cleared finished export history")
         }
     }
 

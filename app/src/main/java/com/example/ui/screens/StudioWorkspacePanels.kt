@@ -165,6 +165,30 @@ fun StudioWorkspaceInspector(
     onCancelExport: (String) -> Unit,
     onImportVideo: () -> Unit,
     onImportAudio: () -> Unit,
+    onNudgeSelected: (Long) -> Unit = {},
+    onAlignSelectedToPlayhead: () -> Unit = {},
+    onMoveSelectedToTrackDirection: (Int) -> Unit = {},
+    onTrimStartToPlayhead: () -> Unit = {},
+    onTrimEndToPlayhead: () -> Unit = {},
+    onSplitAllAtPlayhead: () -> Unit = {},
+    onExtractLoopRange: () -> Unit = {},
+    onDuplicateSelectedAsOverlay: () -> Unit = {},
+    onSelectAllOnTrack: () -> Unit = {},
+    onSelectClipsAfterPlayhead: () -> Unit = {},
+    onAutoAlignClipsToBeatGrid: () -> Unit = {},
+    onToggleEffectsBypass: () -> Unit = {},
+    onClearEffects: () -> Unit = {},
+    onApplyShaderRecipe: (String) -> Unit = {},
+    onApplyMotionPreset: (String) -> Unit = {},
+    onReverseKeyframes: () -> Unit = {},
+    onSeekToTimeMs: (Long) -> Unit = {},
+    onCopyAudioMix: () -> Unit = {},
+    onPasteAudioMix: () -> Unit = {},
+    onApplyAudioMasteringPreset: (String) -> Unit = {},
+    onCopyColourGrade: () -> Unit = {},
+    onPasteColourGrade: () -> Unit = {},
+    onAutoBalanceColourGrade: () -> Unit = {},
+    onClearFinishedExports: () -> Unit = {},
 ) {
     val selected = state.primarySelectedClip
     val query = state.inspectorSearchQuery.trim()
@@ -222,6 +246,17 @@ fun StudioWorkspaceInspector(
                 onAddTextOverlay = onAddTextOverlay,
                 onUpdateTextConfig = onUpdateTextConfig,
                 onGroupNestedSequence = onGroupNestedSequence,
+                onNudgeSelected = onNudgeSelected,
+                onAlignSelectedToPlayhead = onAlignSelectedToPlayhead,
+                onMoveSelectedToTrackDirection = onMoveSelectedToTrackDirection,
+                onTrimStartToPlayhead = onTrimStartToPlayhead,
+                onTrimEndToPlayhead = onTrimEndToPlayhead,
+                onSplitAllAtPlayhead = onSplitAllAtPlayhead,
+                onExtractLoopRange = onExtractLoopRange,
+                onDuplicateSelectedAsOverlay = onDuplicateSelectedAsOverlay,
+                onSelectAllOnTrack = onSelectAllOnTrack,
+                onSelectClipsAfterPlayhead = onSelectClipsAfterPlayhead,
+                onAutoAlignClipsToBeatGrid = onAutoAlignClipsToBeatGrid,
             )
 
             StudioWorkspace.COMPOSITION -> CompositionWorkspacePanel(
@@ -253,6 +288,9 @@ fun StudioWorkspaceInspector(
                 onSetTransition = onSetTransition,
                 onSaveEffectsPreset = onSaveEffectsPreset,
                 onApplyUserPreset = onApplyUserPreset,
+                onToggleEffectsBypass = onToggleEffectsBypass,
+                onClearEffects = onClearEffects,
+                onApplyShaderRecipe = onApplyShaderRecipe,
             )
 
             StudioWorkspace.MOTION -> MotionWorkspacePanel(
@@ -271,6 +309,10 @@ fun StudioWorkspaceInspector(
                 onApplyUserPreset = onApplyUserPreset,
                 onUpdateSpeedRampPoints = onUpdateSpeedRampPoints,
                 onApplySpeedRamp = onApplySpeedRamp,
+                onSetSpeed = onSetSpeed,
+                onApplyMotionPreset = onApplyMotionPreset,
+                onReverseKeyframes = onReverseKeyframes,
+                onSeekToTimeMs = onSeekToTimeMs,
             )
 
             StudioWorkspace.AUDIO -> AudioWorkspacePanel(
@@ -281,9 +323,13 @@ fun StudioWorkspaceInspector(
                 voiceoverState = voiceoverState,
                 densityMode = densityMode,
                 searchQuery = query,
+                copiedAudioMix = state.copiedAudioMix,
                 onUpdateAudioMix = onUpdateAudioMix,
                 onResetAudioMix = onResetAudioMix,
                 onNormaliseSelectedAudio = onNormaliseSelectedAudio,
+                onCopyAudioMix = onCopyAudioMix,
+                onPasteAudioMix = onPasteAudioMix,
+                onApplyAudioMasteringPreset = onApplyAudioMasteringPreset,
                 onGenerateBeatGrid = onGenerateBeatGrid,
                 onAddBeatPin = onAddBeatPin,
                 onStartVoiceover = onStartVoiceover,
@@ -294,8 +340,12 @@ fun StudioWorkspaceInspector(
             StudioWorkspace.COLOUR -> ColourWorkspacePanel(
                 selected = selected,
                 densityMode = densityMode,
+                copiedColourGrade = state.copiedColourGrade,
                 onUpdateColourGrade = onUpdateColourGrade,
                 onResetColourGrade = onResetColourGrade,
+                onCopyColourGrade = onCopyColourGrade,
+                onPasteColourGrade = onPasteColourGrade,
+                onAutoBalanceColourGrade = onAutoBalanceColourGrade,
             )
 
             StudioWorkspace.EXPORT -> ExportWorkspacePanel(
@@ -311,6 +361,7 @@ fun StudioWorkspaceInspector(
                 onImportVideo = onImportVideo,
                 onStartExport = onStartExport,
                 onCancelExport = onCancelExport,
+                onClearFinishedExports = onClearFinishedExports,
             )
         }
     }
@@ -366,6 +417,17 @@ private fun EditWorkspacePanel(
     onAddTextOverlay: (String, String, Boolean) -> Unit,
     onUpdateTextConfig: (TextLayerConfig) -> Unit,
     onGroupNestedSequence: (String) -> Unit,
+    onNudgeSelected: (Long) -> Unit = {},
+    onAlignSelectedToPlayhead: () -> Unit = {},
+    onMoveSelectedToTrackDirection: (Int) -> Unit = {},
+    onTrimStartToPlayhead: () -> Unit = {},
+    onTrimEndToPlayhead: () -> Unit = {},
+    onSplitAllAtPlayhead: () -> Unit = {},
+    onExtractLoopRange: () -> Unit = {},
+    onDuplicateSelectedAsOverlay: () -> Unit = {},
+    onSelectAllOnTrack: () -> Unit = {},
+    onSelectClipsAfterPlayhead: () -> Unit = {},
+    onAutoAlignClipsToBeatGrid: () -> Unit = {},
 ) {
     var titleInput by remember { mutableStateOf("KAIRO AMV") }
     var textAnim by remember { mutableStateOf("Slide Up") }
@@ -432,6 +494,9 @@ private fun EditWorkspacePanel(
                         label = { Text("+ Adjustment Layer") },
                     )
                     FilterChip(selected = false, onClick = onCloseGaps, label = { Text("Close Gaps") })
+                    FilterChip(selected = false, onClick = onSplitAllAtPlayhead, label = { Text("Blade All") })
+                    FilterChip(selected = false, onClick = onExtractLoopRange, label = { Text("Extract Loop") })
+                    FilterChip(selected = false, onClick = onAutoAlignClipsToBeatGrid, label = { Text("Auto Beat-Cut Sync") })
                     if (selectedCount >= 2 && densityMode != WorkspaceDensityMode.BEGINNER) {
                         FilterChip(
                             selected = false,
@@ -478,6 +543,9 @@ private fun EditWorkspacePanel(
                         Text("Freeze Frame")
                     }
                     OutlinedButton(onClick = onMergeNext) { Text("Merge Next") }
+                    OutlinedButton(onClick = onDuplicateSelectedAsOverlay, modifier = Modifier.testTag("dup_overlay_button")) {
+                        Text("+PiP Overlay")
+                    }
                     OutlinedButton(
                         onClick = onDeleteSelected,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalKairoColors.current.error),
@@ -490,7 +558,21 @@ private fun EditWorkspacePanel(
                 }
 
                 if (densityMode != WorkspaceDensityMode.BEGINNER) {
+                    val frameStepMs = (1000L / document.targetFps.coerceIn(24, 60)).coerceAtLeast(16L)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onAlignSelectedToPlayhead) { Text("Align Playhead") }
+                        TextButton(onClick = onTrimStartToPlayhead) { Text("Trim In") }
+                        TextButton(onClick = onTrimEndToPlayhead) { Text("Trim Out") }
+                        TextButton(onClick = { onMoveSelectedToTrackDirection(-1) }) { Text("Track Up") }
+                        TextButton(onClick = { onMoveSelectedToTrackDirection(1) }) { Text("Track Down") }
+                        TextButton(onClick = onSelectAllOnTrack) { Text("Select Track") }
+                        TextButton(onClick = onSelectClipsAfterPlayhead) { Text("Select Forward") }
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onNudgeSelected(-frameStepMs) }) { Text("-1f") }
+                        TextButton(onClick = { onNudgeSelected(frameStepMs) }) { Text("+1f") }
+                        TextButton(onClick = { onNudgeSelected(-100L) }) { Text("-100ms") }
+                        TextButton(onClick = { onNudgeSelected(100L) }) { Text("+100ms") }
                         TextButton(onClick = { onTrim(250L, 0L) }) { Text("In +250ms") }
                         TextButton(onClick = { onTrim(-250L, 0L) }) { Text("In -250ms") }
                         TextButton(onClick = { onTrim(0L, -250L) }) { Text("Out -250ms") }
@@ -632,6 +714,70 @@ private fun EditWorkspacePanel(
                         onValueChange = { onUpdateTextConfig(tc.copy(pseudo3dDepth = it)) },
                         valueRange = 0f..1f,
                     )
+                    Text("Size ${tc.fontSizeSp.toInt()}sp • Tracking ${String.format("%.2f", tc.letterSpacingEm)}em", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Slider(
+                            value = tc.fontSizeSp,
+                            onValueChange = { onUpdateTextConfig(tc.copy(fontSizeSp = it)) },
+                            valueRange = 24f..96f,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Slider(
+                            value = tc.letterSpacingEm,
+                            onValueChange = { onUpdateTextConfig(tc.copy(letterSpacingEm = it)) },
+                            valueRange = -0.05f..0.4f,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text("Outline ${tc.outlineWidth.toInt()}px • Shadow ${tc.shadowRadius.toInt()}px", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Slider(
+                            value = tc.outlineWidth,
+                            onValueChange = { onUpdateTextConfig(tc.copy(outlineWidth = it)) },
+                            valueRange = 0f..10f,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Slider(
+                            value = tc.shadowRadius,
+                            onValueChange = { onUpdateTextConfig(tc.copy(shadowRadius = it)) },
+                            valueRange = 0f..14f,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text("Vertical Position (${tc.verticalPosition}) & Alignment (${tc.alignment})", style = MaterialTheme.typography.labelSmall)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("TOP", "CENTER", "LOWER_THIRD", "BOTTOM").forEach { vp ->
+                            FilterChip(
+                                selected = tc.verticalPosition == vp,
+                                onClick = { onUpdateTextConfig(tc.copy(verticalPosition = vp)) },
+                                label = { Text(vp.replace("_", " ")) },
+                            )
+                        }
+                        listOf("LEFT", "CENTER", "RIGHT").forEach { align ->
+                            FilterChip(
+                                selected = tc.alignment == align,
+                                onClick = { onUpdateTextConfig(tc.copy(alignment = align)) },
+                                label = { Text(align) },
+                            )
+                        }
+                    }
+                    Text("Text Palette", style = MaterialTheme.typography.labelSmall)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            Triple("Ice Violet", 0xFFF1F5F9L, 0xFF8B5CF6L),
+                            Triple("Cyan Neon", 0xFF38BDF8L, 0xFF8B5CF6L),
+                            Triple("Crimson Gold", 0xFFFCA5A5L, 0xFFF59E0BL),
+                            Triple("Clean White", 0xFFFFFFFFL, 0xFFCBD5E1L),
+                            Triple("Manga Ink", 0xFF0F172AL, 0xFF38BDF8L),
+                            Triple("Emerald Pulse", 0xFF6EE7B7L, 0xFF0EA5E9L),
+                        ).forEach { (label, fg, accent) ->
+                            FilterChip(
+                                selected = tc.textColorHex == fg && tc.accentColorHex == accent,
+                                onClick = { onUpdateTextConfig(tc.copy(textColorHex = fg, accentColorHex = accent)) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -686,6 +832,26 @@ private fun CompositionWorkspacePanel(
                 initiallyExpanded = true,
                 onReset = onResetTransform,
             ) {
+                Text("Quick Framing & PiP Presets", style = MaterialTheme.typography.labelLarge)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "Full 1.0x" to tr.copy(posX = 0f, posY = 0f, scaleX = 1f, scaleY = 1f, rotationDeg = 0f),
+                        "Top-Right PiP" to tr.copy(posX = 0.28f, posY = -0.28f, scaleX = 0.42f, scaleY = 0.42f),
+                        "Bottom-Left PiP" to tr.copy(posX = -0.28f, posY = 0.28f, scaleX = 0.42f, scaleY = 0.42f),
+                        "Zoom Punch 1.35x" to tr.copy(scaleX = 1.35f, scaleY = 1.35f),
+                        "Tilt Left -6°" to tr.copy(rotationDeg = -6f, scaleX = 1.12f, scaleY = 1.12f),
+                        "Tilt Right +6°" to tr.copy(rotationDeg = 6f, scaleX = 1.12f, scaleY = 1.12f),
+                        "Ultra-Wide 1.15x" to tr.copy(scaleX = 1.15f, scaleY = 1.15f, cropTop = 0.12f, cropBottom = 0.12f),
+                        "Reset" to ClipTransform(),
+                    ).forEach { (label, presetTr) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onUpdateTransform(presetTr) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+
                 Text("Position X (${String.format("%.2f", tr.posX)}) / Y (${String.format("%.2f", tr.posY)})", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Slider(value = tr.posX, onValueChange = { onUpdateTransform(tr.copy(posX = it)) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
@@ -708,6 +874,21 @@ private fun CompositionWorkspacePanel(
                 }
                 Text("Opacity ${(tr.opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 Slider(value = tr.opacity, onValueChange = { onUpdateTransform(tr.copy(opacity = it)) }, valueRange = 0.05f..1f)
+
+                if (densityMode != WorkspaceDensityMode.BEGINNER) {
+                    Text(
+                        "Edge Crop • L ${(tr.cropLeft * 100).toInt()}% R ${(tr.cropRight * 100).toInt()}% T ${(tr.cropTop * 100).toInt()}% B ${(tr.cropBottom * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Slider(value = tr.cropLeft, onValueChange = { onUpdateTransform(tr.copy(cropLeft = it)) }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                        Slider(value = tr.cropRight, onValueChange = { onUpdateTransform(tr.copy(cropRight = it)) }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Slider(value = tr.cropTop, onValueChange = { onUpdateTransform(tr.copy(cropTop = it)) }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                        Slider(value = tr.cropBottom, onValueChange = { onUpdateTransform(tr.copy(cropBottom = it)) }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                    }
+                }
 
                 Text("Blend Mode: ${TimelineEngine.blendModeComposeHint(tr.blendMode)}", style = MaterialTheme.typography.labelLarge)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -749,7 +930,7 @@ private fun CompositionWorkspacePanel(
                     Switch(checked = mask.enabled, onCheckedChange = { onUpdateMask(mask.copy(enabled = it)) })
                 }
                 if (mask.enabled) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("RECTANGLE", "ELLIPSE", "POLYGON").forEach { shape ->
                             FilterChip(
                                 selected = mask.shape == shape,
@@ -757,6 +938,36 @@ private fun CompositionWorkspacePanel(
                                 label = { Text(shape) },
                             )
                         }
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onUpdateMask(
+                                    mask.copy(
+                                        enabled = true,
+                                        shape = "ELLIPSE",
+                                        centerX = 0.5f,
+                                        centerY = 0.5f,
+                                        width = 0.85f,
+                                        height = 0.85f,
+                                        feather = 0.28f,
+                                        inverted = false,
+                                    ),
+                                )
+                            },
+                            label = { Text("Radial Vignette") },
+                        )
+                    }
+                    Text(
+                        "Mask Center (${String.format("%.2f", mask.centerX)}, ${String.format("%.2f", mask.centerY)}) • Size (${String.format("%.2f", mask.width)}×${String.format("%.2f", mask.height)})",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Slider(value = mask.centerX, onValueChange = { onUpdateMask(mask.copy(centerX = it)) }, valueRange = 0.05f..0.95f, modifier = Modifier.weight(1f))
+                        Slider(value = mask.centerY, onValueChange = { onUpdateMask(mask.copy(centerY = it)) }, valueRange = 0.05f..0.95f, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Slider(value = mask.width, onValueChange = { onUpdateMask(mask.copy(width = it)) }, valueRange = 0.1f..1.0f, modifier = Modifier.weight(1f))
+                        Slider(value = mask.height, onValueChange = { onUpdateMask(mask.copy(height = it)) }, valueRange = 0.1f..1.0f, modifier = Modifier.weight(1f))
                     }
                     Text("Mask Feather ${(mask.feather * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                     Slider(value = mask.feather, onValueChange = { onUpdateMask(mask.copy(feather = it)) }, valueRange = 0.01f..0.4f)
@@ -799,6 +1010,9 @@ private fun EffectsWorkspacePanel(
     onSetTransition: (String, Long) -> Unit,
     onSaveEffectsPreset: (String) -> Unit,
     onApplyUserPreset: (UserPresetEntity) -> Unit,
+    onToggleEffectsBypass: () -> Unit = {},
+    onClearEffects: () -> Unit = {},
+    onApplyShaderRecipe: (String) -> Unit = {},
 ) {
     if (selected == null) {
         NoClipSelectedHint("Effects")
@@ -812,9 +1026,27 @@ private fun EffectsWorkspacePanel(
         if (matchesSection(searchQuery, "stack", "shader", "effect", "solo", "reorder", "preset", "adjustment")) {
             KairoCollapsibleCard(
                 title = "Active Shader Stack (${selected.effects.size})",
-                subtitle = if (selected.mediaType == TrackType.EFFECT) "Adjustment Layer — applies globally below" else "OpenGL ES GLSL stack on ${selected.title}",
+                subtitle = if (selected.effectsBypassed) "BYPASSED — Raw Footage" else if (selected.mediaType == TrackType.EFFECT) "Adjustment Layer — applies globally below" else "OpenGL ES GLSL stack on ${selected.title}",
                 initiallyExpanded = true,
             ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Bypass Clip FX Stack", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = selected.effectsBypassed,
+                        onCheckedChange = { onToggleEffectsBypass() },
+                        modifier = Modifier.testTag("fx_bypass_switch"),
+                    )
+                }
+                Text("One-Tap Shader Recipes", style = MaterialTheme.typography.labelSmall)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AMV Cyberpunk", "Retro 90s OVA", "Clean Cinema", "Manga Ink Pro", "Vaporwave Dream").forEach { recipe ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyShaderRecipe(recipe) },
+                            label = { Text(recipe) },
+                        )
+                    }
+                }
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = onAddAdjustmentLayer, modifier = Modifier.testTag("add_adjustment_layer_button")) {
                         Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -830,6 +1062,9 @@ private fun EffectsWorkspacePanel(
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Paste (${copiedEffectStack.size})")
+                    }
+                    OutlinedButton(onClick = onClearEffects, enabled = selected.effects.isNotEmpty()) {
+                        Text("Clear All FX")
                     }
                 }
 
@@ -1018,6 +1253,10 @@ private fun MotionWorkspacePanel(
     onApplyUserPreset: (UserPresetEntity) -> Unit,
     onUpdateSpeedRampPoints: (List<SpeedRampPoint>) -> Unit,
     onApplySpeedRamp: (String) -> Unit,
+    onSetSpeed: (Float) -> Unit = {},
+    onApplyMotionPreset: (String) -> Unit = {},
+    onReverseKeyframes: () -> Unit = {},
+    onSeekToTimeMs: (Long) -> Unit = {},
 ) {
     if (selected == null) {
         NoClipSelectedHint("Motion")
@@ -1091,11 +1330,21 @@ private fun MotionWorkspacePanel(
                 ) {
                     Text("◆ Set Keyframe (${(playheadMs - selected.startTimeMs).coerceAtLeast(0L)}ms)")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("1-Tap Motion Presets", style = MaterialTheme.typography.labelLarge)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Ken Burns In", "Ken Burns Out", "Pop-In Bounce", "Slide In Left", "Fade In & Out", "Continuous Spin").forEach { mp ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyMotionPreset(mp) },
+                            label = { Text(mp) },
+                        )
+                    }
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = onCopyKeyframes,
                         enabled = selected.keyframes.isNotEmpty(),
-                        modifier = Modifier.weight(1f).testTag("copy_keyframes_button"),
+                        modifier = Modifier.testTag("copy_keyframes_button"),
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
@@ -1104,11 +1353,18 @@ private fun MotionWorkspacePanel(
                     OutlinedButton(
                         onClick = onPasteKeyframes,
                         enabled = copiedKeyframes.isNotEmpty(),
-                        modifier = Modifier.weight(1f).testTag("paste_keyframes_button"),
+                        modifier = Modifier.testTag("paste_keyframes_button"),
                     ) {
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Paste (${copiedKeyframes.size})")
+                    }
+                    OutlinedButton(
+                        onClick = onReverseKeyframes,
+                        enabled = selected.keyframes.size >= 2,
+                        modifier = Modifier.testTag("reverse_keyframes_button"),
+                    ) {
+                        Text("Reverse Keys")
                     }
                 }
 
@@ -1166,10 +1422,12 @@ private fun MotionWorkspacePanel(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                "◆ ${pt.timeOffsetMs}ms -> ${String.format("%.2f", pt.value)} (${pt.interpolation.label})",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
+                            TextButton(onClick = { onSeekToTimeMs(selected.startTimeMs + pt.timeOffsetMs) }) {
+                                Text(
+                                    "◆ ${pt.timeOffsetMs}ms -> ${String.format("%.2f", pt.value)} (${pt.interpolation.label})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                             IconButton(onClick = { onDeleteKeyframe(pt.id) }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete keyframe", modifier = Modifier.size(16.dp))
                             }
@@ -1266,6 +1524,15 @@ private fun MotionWorkspacePanel(
                         onClick = { onUpdateSpeedRampPoints(listOf(SpeedRampPoint(0f, 1f), SpeedRampPoint(0.5f, 1f), SpeedRampPoint(1f, 1f))) },
                         label = { Text("Flat 1.0x") },
                     )
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f).forEach { spd ->
+                        FilterChip(
+                            selected = abs(selected.speed - spd) < 0.01f && selected.speedRamp.isEmpty(),
+                            onClick = { onSetSpeed(spd) },
+                            label = { Text("${spd}x") },
+                        )
+                    }
                 }
 
                 val rampLineColor = MaterialTheme.colorScheme.primary

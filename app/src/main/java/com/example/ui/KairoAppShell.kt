@@ -136,6 +136,18 @@ fun KairoAppShell(
         mainViewModel.clearBanner()
     }
 
+    var hasAutoCheckedUpdates by remember { mutableStateOf(false) }
+    LaunchedEffect(preferences.autoCheckUpdates, preferences.githubRepoOwner, preferences.githubRepoName) {
+        if (!hasAutoCheckedUpdates &&
+            preferences.autoCheckUpdates &&
+            preferences.githubRepoOwner.isNotBlank() &&
+            preferences.githubRepoName.isNotBlank()
+        ) {
+            hasAutoCheckedUpdates = true
+            mainViewModel.checkUpdates()
+        }
+    }
+
     // Scope CloudEcosystemViewModel strictly to authenticated user lifecycle
     val cloudVm: CloudEcosystemViewModel? = authUser?.let { user ->
         key(user.uid) {
@@ -328,6 +340,10 @@ fun KairoAppShell(
                                     navController.navigate(KairoRoute.Studio(projectId = projectId, amvMode = amvMode))
                                 },
                                 onDeleteProject = mainViewModel::deleteProject,
+                                onDuplicateProject = mainViewModel::duplicateProject,
+                                onRenameProject = mainViewModel::renameProjectOnHome,
+                                onMoveProjectFolder = mainViewModel::setProjectFolder,
+                                onClearCompletedExports = mainViewModel::clearCompletedExports,
                                 onOpenTemplates = { navController.navigate(KairoRoute.Templates) },
                                 onOpenWhatsNew = { navController.navigate(KairoRoute.WhatsNew) },
                                 onOpenCommandPalette = { showCommandPalette = true },
@@ -498,6 +514,7 @@ fun KairoAppShell(
                                 onSetDefaultBitrate = mainViewModel::setDefaultBitrate,
                                 onSetDefaultCodec = mainViewModel::setDefaultCodec,
                                 onSetGitHubRepo = mainViewModel::setGitHubRepo,
+                                onSetGitHubRepoInput = mainViewModel::setGitHubRepoFromInput,
                                 onSetUpdateChannel = mainViewModel::setUpdateChannel,
                                 onSetAutoCheckUpdates = mainViewModel::setAutoCheckUpdates,
                                 onCheckUpdates = mainViewModel::checkUpdates,

@@ -25,6 +25,9 @@ interface ProjectDao {
 
     @Query("DELETE FROM projects WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("UPDATE projects SET folderName = :folderName, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateFolder(id: String, folderName: String, updatedAt: Long = System.currentTimeMillis())
 }
 
 @Dao
@@ -79,6 +82,9 @@ interface ExportJobDao {
 
     @Query("DELETE FROM export_jobs WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM export_jobs WHERE status IN ('COMPLETED', 'FAILED', 'CANCELLED')")
+    suspend fun deleteFinished()
 }
 
 @Dao

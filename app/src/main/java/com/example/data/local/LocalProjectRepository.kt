@@ -86,6 +86,36 @@ class LocalProjectRepository(
                     )
                 ),
             ),
+            UserPresetEntity(
+                id = "preset_cyber_neon",
+                name = "Cyber Neon Streak",
+                category = "AMV_COMBO",
+                tagsCsv = "cyberpunk,neon,streak,glow",
+                rating = 4.9f,
+                favorite = true,
+                payloadJson = json.encodeToString(
+                    listOf(
+                        EffectNode(type = EffectType.ANAMORPHIC_STREAK, intensity = 0.6f),
+                        EffectNode(type = EffectType.CYBER_GRID, intensity = 0.45f),
+                        EffectNode(type = EffectType.GLOW, intensity = 0.55f),
+                    )
+                ),
+            ),
+            UserPresetEntity(
+                id = "preset_retro_ova",
+                name = "90s OVA Tape Stack",
+                category = "AMV_COMBO",
+                tagsCsv = "retro,vhs,ova,halation",
+                rating = 4.8f,
+                favorite = false,
+                payloadJson = json.encodeToString(
+                    listOf(
+                        EffectNode(type = EffectType.VHS_TAPE, intensity = 0.65f),
+                        EffectNode(type = EffectType.HALATION, intensity = 0.5f),
+                        EffectNode(type = EffectType.GRAIN, intensity = 0.4f),
+                    )
+                ),
+            ),
         )
         starters.forEach { db.presetDao().upsert(it) }
     }
@@ -194,6 +224,66 @@ class LocalProjectRepository(
         db.restorePointDao().deleteForProject(projectId)
         db.projectDao().deleteById(projectId)
         logAction(projectId, "TIMELINE", "Delete Project", "Deleted local project $projectId", isWarning = true)
+    }
+
+    suspend fun duplicateProject(projectId: String): ProjectEntity? {
+        val original = db.projectDao().getById(projectId) ?: return null
+        val decoded = decodeDocument(original.timelineJson) ?: return null
+        val newId = UUID.randomUUID().toString()
+        val copyDoc = decoded.copy(
+            projectId = newId,
+            title = "${original.title} (Copy)",
+            revision = 1L,
+        )
+        val copyEntity = original.copy(
+            id = newId,
+            title = copyDoc.title,
+            timelineJson = json.encodeToString(copyDoc),
+            revision = 1L,
+            cloudSyncedAt = null,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        db.projectDao().upsert(copyEntity)
+        db.mediaAssetDao().getForProject(projectId).forEach { asset ->
+            db.mediaAssetDao().upsert(
+                asset.copy(
+                    id = UUID.randomUUID().toString(),
+                    projectId = newId,
+                    importedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+        logAction(newId, "TIMELINE", "Duplicate Project", "Duplicated '${original.title}' as '${copyDoc.title}'")
+        return copyEntity
+    }
+
+    suspend fun renameProjectTitle(projectId: String, newTitle: String) {
+        val clean = newTitle.trim().take(48)
+        if (clean.isEmpty()) return
+        val existing = db.projectDao().getById(projectId) ?: return
+        val doc = decodeDocument(existing.timelineJson)?.copy(title = clean, revision = existing.revision + 1)
+        val nextJson = doc?.let { json.encodeToString(it) } ?: existing.timelineJson
+        db.projectDao().upsert(
+            existing.copy(
+                title = clean,
+                timelineJson = nextJson,
+                revision = doc?.revision ?: existing.revision,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+        logAction(projectId, "TIMELINE", "Rename Project", "Renamed project to '$clean'")
+    }
+
+    suspend fun moveProjectFolder(projectId: String, folderName: String) {
+        val clean = folderName.trim().ifBlank { "Default" }.take(24)
+        db.projectDao().updateFolder(projectId, clean, System.currentTimeMillis())
+        logAction(projectId, "TIMELINE", "Move Folder", "Moved project to '$clean'")
+    }
+
+    suspend fun clearFinishedExports() {
+        db.exportJobDao().deleteFinished()
+        logAction(null, "EXPORT", "Clear Queue", "Cleared finished export history")
     }
 
     suspend fun saveUserPreset(preset: UserPresetEntity) {

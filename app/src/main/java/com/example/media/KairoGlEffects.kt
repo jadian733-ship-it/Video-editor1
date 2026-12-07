@@ -50,6 +50,10 @@ data class KairoShaderParams(
     val tint: Float = 0f,
     val shadows: Float = 0f,
     val highlights: Float = 0f,
+    val vibrance: Float = 0f,
+    val liftR: Float = 0f,
+    val gammaG: Float = 0f,
+    val gainB: Float = 0f,
     val opacity: Float = 1f,
     val blendModeIndex: Float = 0f, // 0 Normal, 1 Multiply, 2 Screen, 3 Add, 4 Overlay
     val glowIntensity: Float = 0f,
@@ -74,6 +78,27 @@ data class KairoShaderParams(
     val pixelSortAmount: Float = 0f,
     val chromaKeyAmount: Float = 0f,
     val lumaKeyAmount: Float = 0f,
+    // 20 new shaders packed cleanly into vec4s in GLSL
+    val vaporwaveAmount: Float = 0f,
+    val vhsTapeAmount: Float = 0f,
+    val anamorphicAmount: Float = 0f,
+    val duotoneAmount: Float = 0f,
+    val thermalAmount: Float = 0f,
+    val negativeAmount: Float = 0f,
+    val posterizeAmount: Float = 0f,
+    val edgeDetectAmount: Float = 0f,
+    val kaleidoAmount: Float = 0f,
+    val fisheyeWideAmount: Float = 0f,
+    val oldCinemaAmount: Float = 0f,
+    val goldGlintAmount: Float = 0f,
+    val dreamySoftAmount: Float = 0f,
+    val pixelateAmount: Float = 0f,
+    val solarizeAmount: Float = 0f,
+    val crossHatchAmount: Float = 0f,
+    val tiltShiftAmount: Float = 0f,
+    val sunsetWarmAmount: Float = 0f,
+    val cyberGridAmount: Float = 0f,
+    val strobePulseAmount: Float = 0f,
     val paramA: Float = 0.5f,
     val paramB: Float = 0.5f,
     val maskEnabled: Float = 0f,
@@ -95,7 +120,7 @@ data class KairoShaderParams(
             adjustmentLayers: List<TimelineClip> = emptyList(),
         ): KairoShaderParams {
             val grade: ColourGradeConfig = clip.colourGrade
-            val clipFx: List<EffectNode> = clip.effects.filter { it.enabled }
+            val clipFx: List<EffectNode> = if (clip.effectsBypassed) emptyList() else clip.effects.filter { it.enabled }
             val adjFx: List<EffectNode> = adjustmentLayers.flatMap { it.effects.filter { fx -> fx.enabled } }
             val combinedFx = clipFx + adjFx
             val fx: List<EffectNode> = if (soloEffectId != null && combinedFx.any { it.id == soloEffectId }) {
@@ -114,30 +139,44 @@ data class KairoShaderParams(
             ).maxOrNull() ?: 0f
 
             val effectiveLutName = adjustmentLayers.lastOrNull { it.colourGrade.lutName != "None" }?.colourGrade?.lutName ?: grade.lutName
-            val lutContrast = when (effectiveLutName) {
-                "Icy Graphite" -> 0.14f
-                "AMV Crimson" -> 0.22f
-                "Cyber Violet" -> 0.16f
-                "Cyber Neon" -> 0.20f
-                else -> 0f
-            }
-            val lutTemp = when (effectiveLutName) {
-                "Icy Graphite" -> -0.18f
-                "AMV Crimson" -> 0.20f
-                "Cyber Violet" -> -0.10f
-                else -> 0f
+            var lutContrast = 0f
+            var lutSat = 0f
+            var lutTemp = 0f
+            var lutTint = 0f
+            var lutVibrance = 0f
+            var lutShadows = 0f
+            var lutHighlights = 0f
+            var lutLiftR = 0f
+            var lutGammaG = 0f
+            var lutGainB = 0f
+            when (effectiveLutName) {
+                "Icy Graphite" -> { lutContrast = 0.14f; lutSat = -0.10f; lutTemp = -0.22f; lutGainB = 0.12f; lutShadows = -0.06f }
+                "AMV Crimson" -> { lutContrast = 0.24f; lutSat = 0.18f; lutTemp = 0.22f; lutLiftR = 0.10f; lutHighlights = 0.10f }
+                "Cyber Violet" -> { lutContrast = 0.16f; lutSat = 0.14f; lutTemp = -0.10f; lutTint = -0.18f; lutGainB = 0.16f }
+                "Cyber Neon" -> { lutContrast = 0.22f; lutSat = 0.30f; lutVibrance = 0.25f; lutTint = -0.14f; lutHighlights = 0.12f }
+                "Golden Film" -> { lutContrast = 0.10f; lutSat = 0.10f; lutTemp = 0.26f; lutShadows = 0.08f; lutLiftR = 0.06f }
+                "Monochrome Ink" -> { lutContrast = 0.32f; lutSat = -1.0f; lutHighlights = 0.08f; lutShadows = -0.10f }
+                "Teal & Orange" -> { lutContrast = 0.18f; lutVibrance = 0.22f; lutTemp = 0.14f; lutLiftR = -0.06f; lutGainB = -0.10f }
+                "Noir 35mm" -> { lutContrast = 0.40f; lutSat = -0.95f; lutShadows = -0.18f; lutGammaG = -0.04f }
+                "Anime Pastel" -> { lutContrast = -0.08f; lutSat = 0.16f; lutVibrance = 0.30f; lutShadows = 0.22f; lutTint = -0.06f }
+                "Kodak Warm" -> { lutContrast = 0.12f; lutSat = 0.08f; lutTemp = 0.20f; lutGammaG = 0.04f; lutHighlights = -0.06f }
             }
             val adjExposure = adjustmentLayers.sumOf { it.colourGrade.exposure.toDouble() }.toFloat()
             val adjTemp = adjustmentLayers.sumOf { it.colourGrade.temperature.toDouble() }.toFloat()
+            val adjContrast = adjustmentLayers.sumOf { (it.colourGrade.contrast - 1f).toDouble() }.toFloat()
 
             return KairoShaderParams(
                 exposure = (grade.exposure + adjExposure).coerceIn(-1.5f, 1.5f),
-                contrast = (grade.contrast + lutContrast).coerceIn(0.4f, 2.2f),
-                saturation = grade.saturation,
+                contrast = (grade.contrast + adjContrast + lutContrast).coerceIn(0.4f, 2.2f),
+                saturation = (grade.saturation + lutSat).coerceIn(0f, 2.4f),
                 temperature = (grade.temperature + adjTemp + lutTemp).coerceIn(-1f, 1f),
-                tint = grade.tint,
-                shadows = grade.shadows,
-                highlights = grade.highlights,
+                tint = (grade.tint + lutTint).coerceIn(-1f, 1f),
+                shadows = (grade.shadows + lutShadows).coerceIn(-1f, 1f),
+                highlights = (grade.highlights + lutHighlights).coerceIn(-1f, 1f),
+                vibrance = (grade.vibrance + lutVibrance).coerceIn(-1f, 1f),
+                liftR = (grade.liftR + lutLiftR).coerceIn(-0.5f, 0.5f),
+                gammaG = (grade.gammaG + lutGammaG).coerceIn(-0.5f, 0.5f),
+                gainB = (grade.gainB + lutGainB).coerceIn(-0.5f, 0.5f),
                 opacity = clip.transform.opacity.coerceIn(0.05f, 1f),
                 blendModeIndex = when (clip.transform.blendMode) {
                     BlendModeType.NORMAL -> 0f
@@ -168,6 +207,26 @@ data class KairoShaderParams(
                 pixelSortAmount = fxVal(EffectType.PIXEL_SORT),
                 chromaKeyAmount = fxVal(EffectType.CHROMA_KEY),
                 lumaKeyAmount = fxVal(EffectType.LUMA_KEY),
+                vaporwaveAmount = fxVal(EffectType.VAPORWAVE),
+                vhsTapeAmount = fxVal(EffectType.VHS_TAPE),
+                anamorphicAmount = fxVal(EffectType.ANAMORPHIC_STREAK),
+                duotoneAmount = fxVal(EffectType.DUOTONE),
+                thermalAmount = fxVal(EffectType.THERMAL),
+                negativeAmount = fxVal(EffectType.NEGATIVE),
+                posterizeAmount = fxVal(EffectType.POSTERIZE),
+                edgeDetectAmount = fxVal(EffectType.EDGE_DETECT),
+                kaleidoAmount = fxVal(EffectType.PRISM_KALEIDO),
+                fisheyeWideAmount = fxVal(EffectType.FISHEYE_WIDE),
+                oldCinemaAmount = fxVal(EffectType.OLD_CINEMA),
+                goldGlintAmount = fxVal(EffectType.GOLD_GLINT),
+                dreamySoftAmount = fxVal(EffectType.DREAMY_SOFT),
+                pixelateAmount = fxVal(EffectType.PIXELATE_MOSAIC),
+                solarizeAmount = fxVal(EffectType.SOLARIZE),
+                crossHatchAmount = fxVal(EffectType.CROSS_HATCH),
+                tiltShiftAmount = fxVal(EffectType.TILT_SHIFT),
+                sunsetWarmAmount = fxVal(EffectType.SUNSET_WARM),
+                cyberGridAmount = fxVal(EffectType.CYBER_GRID),
+                strobePulseAmount = fxVal(EffectType.STROBE_PULSE),
                 paramA = primaryFx?.paramA ?: 0.5f,
                 paramB = primaryFx?.paramB ?: 0.5f,
                 maskEnabled = if (clip.mask.enabled) 1f else 0f,
@@ -260,6 +319,13 @@ private class KairoShaderProgram(
             program.setFloatUniform("uMaskEllipse", params.maskEllipse)
             program.setFloatsUniform("uMaskBounds", floatArrayOf(params.maskCenterX, params.maskCenterY, params.maskWidth, params.maskHeight))
             program.setFloatsUniform("uMaskOpts", floatArrayOf(params.maskFeather, params.maskInverted, params.compareSplit))
+            program.setFloatsUniform("uGradeExtra", floatArrayOf(params.shadows, params.highlights, params.vibrance, 0f))
+            program.setFloatsUniform("uLiftGammaGain", floatArrayOf(params.liftR, params.gammaG, params.gainB))
+            program.setFloatsUniform("uFxPackA", floatArrayOf(params.vaporwaveAmount, params.vhsTapeAmount, params.anamorphicAmount, params.duotoneAmount))
+            program.setFloatsUniform("uFxPackB", floatArrayOf(params.thermalAmount, params.negativeAmount, params.posterizeAmount, params.edgeDetectAmount))
+            program.setFloatsUniform("uFxPackC", floatArrayOf(params.kaleidoAmount, params.fisheyeWideAmount, params.oldCinemaAmount, params.goldGlintAmount))
+            program.setFloatsUniform("uFxPackD", floatArrayOf(params.dreamySoftAmount, params.pixelateAmount, params.solarizeAmount, params.crossHatchAmount))
+            program.setFloatsUniform("uFxPackE", floatArrayOf(params.tiltShiftAmount, params.sunsetWarmAmount, params.cyberGridAmount, params.strobePulseAmount))
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: GlUtil.GlException) {
@@ -328,6 +394,13 @@ private class KairoShaderProgram(
             uniform float uMaskEllipse;
             uniform vec4 uMaskBounds;
             uniform vec3 uMaskOpts;
+            uniform vec4 uGradeExtra;
+            uniform vec3 uLiftGammaGain;
+            uniform vec4 uFxPackA;
+            uniform vec4 uFxPackB;
+            uniform vec4 uFxPackC;
+            uniform vec4 uFxPackD;
+            uniform vec4 uFxPackE;
             varying vec2 vTexSamplingCoord;
 
             float hash12(vec2 p) {
@@ -345,6 +418,29 @@ private class KairoShaderProgram(
                     return;
                 }
 
+                // Prism Kaleidoscope mirror fold
+                if (uFxPackC.x > 0.001) {
+                    vec2 kc = uv - 0.5;
+                    float segs = floor(mix(4.0, 12.0, uParamA));
+                    float ang = atan(kc.y, kc.x) + uTime * mix(0.2, 1.5, uParamB);
+                    float r = length(kc);
+                    float slice = 6.2831853 / segs;
+                    ang = mod(ang, slice);
+                    ang = abs(ang - slice * 0.5);
+                    vec2 kUv = vec2(cos(ang), sin(ang)) * r + 0.5;
+                    uv = mix(uv, kUv, uFxPackC.x);
+                }
+
+                // Fisheye Wide barrel warp
+                if (uFxPackC.y > 0.001) {
+                    vec2 fc = (uv - 0.5) * 2.0;
+                    float r = length(fc);
+                    float power = 1.0 + uFxPackC.y * mix(0.6, 1.6, uParamA);
+                    float rn = pow(clamp(r, 0.0001, 1.414), power);
+                    vec2 fUv = 0.5 + normalize(fc + vec2(0.0001)) * rn * 0.5;
+                    uv = mix(uv, fUv, uFxPackC.y);
+                }
+
                 // Lens distortion
                 if (uLensDistort > 0.001) {
                     vec2 centered = uv - 0.5;
@@ -358,6 +454,20 @@ private class KairoShaderProgram(
                     float spd = mix(3.0, 9.0, uParamB);
                     uv.x += sin(uv.y * freq + uTime * spd) * 0.025 * uWaveRipple;
                     uv.y += cos(uv.x * freq + uTime * spd * 0.8) * 0.015 * uWaveRipple;
+                }
+
+                // VHS Tape Tracking wobble
+                if (uFxPackA.y > 0.001) {
+                    float trackBand = smoothstep(0.08, 0.0, abs(uv.y - fract(uTime * mix(0.18, 0.55, uParamB))));
+                    uv.x += sin(uv.y * 90.0 + uTime * 28.0) * 0.018 * trackBand * uFxPackA.y;
+                    uv.x += (hash12(vec2(floor(uv.y * 120.0), floor(uTime * 24.0))) - 0.5) * 0.012 * uFxPackA.y;
+                }
+
+                // Pixelate Mosaic snap
+                if (uFxPackD.y > 0.001) {
+                    float blocks = mix(140.0, 24.0, clamp(uFxPackD.y * mix(0.5, 1.2, uParamA), 0.0, 1.0));
+                    vec2 pUv = (floor(uv * blocks) + 0.5) / blocks;
+                    uv = mix(uv, pUv, mix(0.5, 1.0, uParamB));
                 }
 
                 // Pixel Sort directional streak
@@ -382,19 +492,33 @@ private class KairoShaderProgram(
                 vec4 baseSample = texture2D(uTexSampler, safeUv);
                 vec3 col = baseSample.rgb;
 
-                // Blur / Zoom blur / Glow tap sampling scaled by uParamA/B
-                if (uBlur > 0.001 || uZoomBlur > 0.001 || uGlow > 0.001 || uSharpen > 0.001) {
+                // Tilt-Shift selective band blur & Dreamy Orton Soft Focus
+                float tsBlur = 0.0;
+                if (uFxPackE.x > 0.001) {
+                    float bandDist = abs(safeUv.y - mix(0.25, 0.75, uParamA));
+                    tsBlur = smoothstep(0.10, mix(0.25, 0.45, uParamB), bandDist) * uFxPackE.x * 0.85;
+                }
+                float dreamy = uFxPackD.x;
+
+                // Blur / Zoom blur / Glow / Edge Detect / Tilt-Shift / Dreamy tap sampling
+                if (uBlur > 0.001 || uZoomBlur > 0.001 || uGlow > 0.001 || uSharpen > 0.001 || tsBlur > 0.001 || dreamy > 0.001 || uFxPackB.w > 0.001) {
                     float radiusScale = mix(0.6, 1.8, uParamA);
-                    float tap = 0.0045 * radiusScale * max(max(uBlur, uZoomBlur), uGlow * 0.9);
+                    float tap = max(0.0028, 0.0045 * radiusScale * max(max(uBlur, uZoomBlur), max(max(uGlow * 0.9, tsBlur), dreamy)));
                     vec2 dirToCenter = safeUv - 0.5;
-                    vec3 acc = vec3(0.0);
-                    acc += texture2D(uTexSampler, clamp(safeUv + vec2(tap, 0.0), 0.0, 1.0)).rgb;
-                    acc += texture2D(uTexSampler, clamp(safeUv - vec2(tap, 0.0), 0.0, 1.0)).rgb;
-                    acc += texture2D(uTexSampler, clamp(safeUv + vec2(0.0, tap), 0.0, 1.0)).rgb;
-                    acc += texture2D(uTexSampler, clamp(safeUv - vec2(0.0, tap), 0.0, 1.0)).rgb;
-                    acc *= 0.25;
+                    vec3 cR = texture2D(uTexSampler, clamp(safeUv + vec2(tap, 0.0), 0.0, 1.0)).rgb;
+                    vec3 cL = texture2D(uTexSampler, clamp(safeUv - vec2(tap, 0.0), 0.0, 1.0)).rgb;
+                    vec3 cU = texture2D(uTexSampler, clamp(safeUv + vec2(0.0, tap), 0.0, 1.0)).rgb;
+                    vec3 cD = texture2D(uTexSampler, clamp(safeUv - vec2(0.0, tap), 0.0, 1.0)).rgb;
+                    vec3 acc = (cR + cL + cU + cD) * 0.25;
                     if (uBlur > 0.001) {
                         col = mix(col, acc, clamp(uBlur, 0.0, 1.0));
+                    }
+                    if (tsBlur > 0.001) {
+                        col = mix(col, acc, clamp(tsBlur, 0.0, 1.0));
+                    }
+                    if (dreamy > 0.001) {
+                        vec3 orton = 1.0 - (1.0 - col) * (1.0 - acc * 0.85);
+                        col = mix(col, orton, clamp(dreamy * mix(0.4, 0.9, uParamA), 0.0, 1.0));
                     }
                     if (uZoomBlur > 0.001) {
                         vec3 zb = texture2D(uTexSampler, clamp(safeUv - dirToCenter * 0.03 * radiusScale * uZoomBlur, 0.0, 1.0)).rgb;
@@ -407,24 +531,40 @@ private class KairoShaderProgram(
                         vec3 bloom = max(acc - vec3(mix(0.6, 0.3, uParamA)), vec3(0.0));
                         col += bloom * (uGlow * mix(1.0, 2.4, uParamB));
                     }
+                    if (uFxPackB.w > 0.001) {
+                        float edgeMag = length(cR - cL) + length(cU - cD);
+                        vec3 neonEdge = vec3(0.22, 0.74, 0.98) * smoothstep(mix(0.08, 0.35, 1.0 - uParamA), 0.65, edgeMag) * mix(1.5, 3.2, uParamB);
+                        col = mix(col, col * 0.25 + neonEdge, uFxPackB.w);
+                    }
                 }
 
-                // RGB Split / Chromatic aberration
-                if (uRgbSplit > 0.001) {
-                    float shift = mix(0.006, 0.024, uParamA) * uRgbSplit;
+                // RGB Split / Chromatic aberration / VHS bleed
+                float splitDrive = max(uRgbSplit, uFxPackA.y * 0.45);
+                if (splitDrive > 0.001) {
+                    float shift = mix(0.006, 0.024, uParamA) * splitDrive;
                     float r = texture2D(uTexSampler, clamp(safeUv + vec2(shift, 0.0), 0.0, 1.0)).r;
                     float b = texture2D(uTexSampler, clamp(safeUv - vec2(shift, 0.0), 0.0, 1.0)).b;
                     col = vec3(r, col.g, b);
                 }
 
-                // Colour Grading
+                // Colour Grading: Exposure, Contrast, Lift/Gamma/Gain, Shadows/Highlights, Temp/Tint, Saturation & Vibrance
                 col *= exp2(uExposure);
+                col += uLiftGammaGain.x * (1.0 - col) * 0.45; // Lift shadows R/tonal
+                col = pow(clamp(col, 0.0001, 1.0), vec3(clamp(1.0 - uLiftGammaGain.y * 0.6, 0.5, 1.6))); // Gamma
+                col *= (1.0 + uLiftGammaGain.z * 0.45); // Gain highlights
+                float baseLum = dot(col, vec3(0.299, 0.587, 0.114));
+                col += uGradeExtra.x * (1.0 - smoothstep(0.0, 0.55, baseLum)) * 0.32; // Shadows
+                col += uGradeExtra.y * smoothstep(0.45, 1.0, baseLum) * 0.32; // Highlights
                 col = (col - 0.5) * uContrast + 0.5;
                 col.r += uTemperature * 0.14;
                 col.b -= uTemperature * 0.14;
                 col.g += uTint * 0.10;
                 float luma = dot(col, vec3(0.299, 0.587, 0.114));
-                col = mix(vec3(luma), col, uSaturation);
+                float maxCh = max(col.r, max(col.g, col.b));
+                float minCh = min(col.r, min(col.g, col.b));
+                float satAmt = maxCh - minCh;
+                float vibranceBoost = 1.0 + uGradeExtra.z * (1.0 - satAmt);
+                col = mix(vec3(luma), col, uSaturation * vibranceBoost);
 
                 // Blend Mode tonal curve styling
                 if (uBlendMode > 0.5 && uBlendMode < 1.5) {
@@ -437,7 +577,48 @@ private class KairoShaderProgram(
                     col = mix(col, (col - 0.5) * 1.45 + 0.5, 0.65); // Overlay contrast
                 }
 
-                // AMV Manga Flash & Impact Flash
+                // Stylized Colour Shaders (Vaporwave, Duotone, Thermal, Negative, Posterize, Old Cinema, Solarize, Sunset)
+                if (uFxPackA.x > 0.001) { // Vaporwave 84
+                    vec3 vw = mix(vec3(0.14, 0.05, 0.32), vec3(0.98, 0.28, 0.72), smoothstep(0.15, 0.65, luma));
+                    vw = mix(vw, vec3(0.22, 0.88, 0.96), smoothstep(0.60, 0.95, luma));
+                    col = mix(col, vw, uFxPackA.x * mix(0.45, 0.92, uParamA));
+                }
+                if (uFxPackA.w > 0.001) { // Duotone
+                    vec3 darkCol = mix(vec3(0.06, 0.08, 0.22), vec3(0.22, 0.04, 0.14), uParamA);
+                    vec3 hiCol = mix(vec3(0.22, 0.84, 0.98), vec3(0.98, 0.65, 0.24), uParamA);
+                    col = mix(col, mix(darkCol, hiCol, smoothstep(0.15, 0.88, luma)), uFxPackA.w);
+                }
+                if (uFxPackB.x > 0.001) { // Thermal
+                    float heat = clamp(luma + (uParamA - 0.5) * 0.35, 0.0, 1.0);
+                    vec3 therm = mix(vec3(0.05, 0.05, 0.45), vec3(0.85, 0.10, 0.35), smoothstep(0.0, 0.55, heat));
+                    therm = mix(therm, vec3(1.0, 0.92, 0.25), smoothstep(0.55, 1.0, heat));
+                    col = mix(col, therm, uFxPackB.x * mix(0.4, 1.0, uParamB));
+                }
+                if (uFxPackB.y > 0.001) { // Negative
+                    col = mix(col, 1.0 - col, uFxPackB.y * mix(0.4, 1.0, uParamB));
+                }
+                if (uFxPackB.z > 0.001) { // Cel Posterize
+                    float levels = floor(mix(8.0, 3.0, uParamA));
+                    vec3 post = floor(col * levels + 0.5) / levels;
+                    col = mix(col, post, uFxPackB.z);
+                }
+                if (uFxPackD.z > 0.001) { // Solarize Curve
+                    float thr = mix(0.3, 0.7, uParamA);
+                    vec3 sol = mix(col, 1.0 - col, step(vec3(thr), col));
+                    col = mix(col, sol, uFxPackD.z * mix(0.45, 0.95, uParamB));
+                }
+                if (uFxPackC.z > 0.001) { // Old Cinema 1920
+                    vec3 sepia = vec3(dot(col, vec3(0.393, 0.769, 0.189)), dot(col, vec3(0.349, 0.686, 0.168)), dot(col, vec3(0.272, 0.534, 0.131)));
+                    float scratch = step(0.992, hash12(vec2(floor(safeUv.x * 240.0), floor(uTime * 14.0))));
+                    float flicker = 0.90 + 0.10 * sin(uTime * 31.0);
+                    col = mix(col, sepia * flicker + vec3(scratch * 0.28 * uParamB), uFxPackC.z);
+                }
+                if (uFxPackE.y > 0.001) { // Sunset Warmth
+                    float horizon = smoothstep(0.0, 0.85, 1.0 - safeUv.y);
+                    col = mix(col, col * vec3(1.18, 0.94, 0.78) + vec3(0.22, 0.08, 0.02) * horizon, uFxPackE.y * 0.75);
+                }
+
+                // AMV Manga Flash & Impact Flash & Strobe Pulse
                 if (uMangaFlash > 0.001) {
                     float bw = step(mix(0.35, 0.65, uParamA), luma);
                     float pulse = abs(sin(uTime * 18.0));
@@ -448,8 +629,12 @@ private class KairoShaderProgram(
                     float flashPulse = exp(-fract(uTime * 1.5) * mix(2.5, 6.5, uParamA));
                     col = mix(col, vec3(1.0, 0.97, 1.0), clamp(uFlash * flashPulse * 0.85, 0.0, 1.0));
                 }
+                if (uFxPackE.w > 0.001) { // Strobe Beat Pulse
+                    float strobe = 0.5 + 0.5 * sin(uTime * mix(10.0, 28.0, uParamA));
+                    col *= mix(1.0, mix(0.25, 1.45, strobe), uFxPackE.w * mix(0.5, 1.0, uParamB));
+                }
 
-                // Anime radial speed lines
+                // Anime radial speed lines & Manga Crosshatch
                 if (uSpeedLines > 0.001) {
                     vec2 d = safeUv - 0.5;
                     float ang = atan(d.y, d.x);
@@ -458,6 +643,13 @@ private class KairoShaderProgram(
                     float streak = smoothstep(0.65, 0.98, sin(ang * lineDensity + uTime * 20.0));
                     float radialMask = smoothstep(mix(0.15, 0.35, uParamB), 0.55, dist);
                     col += vec3(0.75, 0.88, 1.0) * streak * radialMask * (uSpeedLines * 0.72);
+                }
+                if (uFxPackD.w > 0.001) { // Manga Crosshatch
+                    float freqH = mix(80.0, 180.0, uParamA);
+                    float h1 = step(0.35, fract((safeUv.x + safeUv.y) * freqH));
+                    float h2 = step(0.35, fract((safeUv.x - safeUv.y) * freqH));
+                    float shade = luma < 0.35 ? min(h1, h2) : (luma < 0.62 ? h1 : 1.0);
+                    col = mix(col, vec3(mix(0.10, 0.96, shade)), uFxPackD.w * mix(0.5, 0.9, uParamB));
                 }
 
                 // Echo Trail ghost offset taps
@@ -468,10 +660,25 @@ private class KairoShaderProgram(
                     col = mix(col, max(col, mix(echoA, echoB, 0.45)), uEchoTrail * mix(0.35, 0.75, uParamB));
                 }
 
-                // Light leak
+                // Light leak, Anamorphic Streak, Gold Glint & Cyber HUD Grid
                 if (uLightLeak > 0.001) {
                     float leak = smoothstep(0.85, 0.0, length(safeUv - vec2(0.15, 0.18)));
                     col += mix(vec3(0.55, 0.36, 0.96), vec3(0.98, 0.55, 0.25), uParamA) * leak * uLightLeak * 0.65;
+                }
+                if (uFxPackA.z > 0.001) { // Anamorphic Streak
+                    float streakBand = exp(-abs(safeUv.y - 0.5) * mix(16.0, 6.0, uParamA));
+                    col += mix(vec3(0.22, 0.74, 0.98), vec3(0.65, 0.35, 0.98), uParamB) * streakBand * max(luma - 0.35, 0.0) * uFxPackA.z * 1.4;
+                }
+                if (uFxPackC.w > 0.001) { // Gold Glint
+                    float sparkle = smoothstep(mix(0.55, 0.85, uParamA), 1.0, luma);
+                    float star = exp(-abs(fract(safeUv.x * 12.0) - 0.5) * 14.0) * exp(-abs(fract(safeUv.y * 12.0) - 0.5) * 14.0);
+                    col += vec3(1.0, 0.82, 0.32) * (sparkle * 0.45 + star * sparkle * 1.2) * uFxPackC.w * mix(0.6, 1.3, uParamB);
+                }
+                if (uFxPackE.z > 0.001) { // Cyber HUD Grid
+                    float scaleG = mix(10.0, 26.0, uParamA);
+                    vec2 g = abs(fract(safeUv * scaleG) - 0.5);
+                    float lineG = step(0.47, max(g.x, g.y));
+                    col += vec3(0.22, 0.74, 0.98) * lineG * uFxPackE.z * (0.45 + 0.35 * sin(uTime * 4.0));
                 }
 
                 // Anamorphic Lens Flare
@@ -673,13 +880,28 @@ object KairoVideoEffectFactory {
         } else {
             config.text
         }
+        val layoutAlign = when (config.alignment) {
+            "LEFT" -> Layout.Alignment.ALIGN_NORMAL
+            "RIGHT" -> Layout.Alignment.ALIGN_OPPOSITE
+            else -> Layout.Alignment.ALIGN_CENTER
+        }
         val layout = StaticLayout.Builder.obtain(displayCopy, 0, displayCopy.length, textPaint, maxTextW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setAlignment(layoutAlign)
             .build()
 
         canvas.save()
-        val x = (safeW - layout.width) / 2f
-        val y = safeH * 0.76f - layout.height / 2f
+        val x = when (config.alignment) {
+            "LEFT" -> safeW * 0.08f
+            "RIGHT" -> (safeW * 0.92f - layout.width).coerceAtLeast(safeW * 0.08f)
+            else -> (safeW - layout.width) / 2f
+        }
+        val anchorFrac = when (config.verticalPosition) {
+            "TOP" -> 0.16f
+            "CENTER" -> 0.50f
+            "LOWER_THIRD" -> 0.68f
+            else -> 0.80f
+        }
+        val y = (safeH * anchorFrac - layout.height / 2f).coerceIn(12f, (safeH - layout.height - 12f).coerceAtLeast(12f))
         canvas.translate(x, y)
 
         // Pseudo-3D depth extrusion layers
@@ -691,7 +913,7 @@ object KairoVideoEffectFactory {
                 color = Color.argb(140, 62, 38, 128)
             }
             val depthLayout = StaticLayout.Builder.obtain(displayCopy, 0, displayCopy.length, depthPaint, maxTextW)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setAlignment(layoutAlign)
                 .build()
             for (step in depthSteps downTo 1) {
                 canvas.save()
@@ -709,7 +931,7 @@ object KairoVideoEffectFactory {
                 color = Color.argb(230, 14, 16, 22)
             }
             val strokeLayout = StaticLayout.Builder.obtain(displayCopy, 0, displayCopy.length, strokePaint, maxTextW)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setAlignment(layoutAlign)
                 .build()
             strokeLayout.draw(canvas)
         }

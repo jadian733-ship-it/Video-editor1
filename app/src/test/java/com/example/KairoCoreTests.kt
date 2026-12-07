@@ -20,6 +20,7 @@ import com.example.media.AudioAnalysisHelper
 import com.example.media.SfxPreset
 import com.example.media.SfxSynthesizer
 import com.example.plugins.PluginSandboxEngine
+import com.example.updates.GitHubReleasesUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -249,5 +250,80 @@ class KairoCoreTests {
             AudioMixConfig(volume = 1.6f, limiterEnabled = false),
         )
         assertTrue(hotEst.isClippingRisk)
+    }
+
+    @Test
+    fun `expansion 4_0 catalog counts, new timeline nle ops, recipes, motion presets, and github repo parser`() {
+        assertEquals(50, EffectType.entries.size)
+        assertEquals(9, SfxPreset.entries.size)
+
+        var doc = TimelineProjectDocument(title = "Expansion 4.0", bpm = 120f)
+        doc = TimelineEngine.addClip(doc, "track_v1", "Shot 1", "file:///1.mp4", TrackType.VIDEO, 4_000L, atTimeMs = 0L)
+        doc = TimelineEngine.addClip(doc, "track_a1", "BGM", "file:///bgm.wav", TrackType.AUDIO, 4_000L, atTimeMs = 0L)
+        val v1Id = doc.clips.first { it.trackId == "track_v1" }.id
+
+        // Nudge & Align
+        doc = TimelineEngine.nudgeClip(doc, v1Id, 250L)
+        assertEquals(250L, doc.clips.first { it.id == v1Id }.startTimeMs)
+        doc = TimelineEngine.alignClipToPlayhead(doc, v1Id, 0L)
+        assertEquals(0L, doc.clips.first { it.id == v1Id }.startTimeMs)
+
+        // Trim In / Out to playhead
+        doc = TimelineEngine.trimStartToPlayhead(doc, v1Id, 500L, ripple = false)
+        assertEquals(500L, doc.clips.first { it.id == v1Id }.startTimeMs)
+        assertEquals(3_500L, doc.clips.first { it.id == v1Id }.durationMs)
+        doc = TimelineEngine.trimEndToPlayhead(doc, v1Id, 3_000L, ripple = false)
+        assertEquals(2_500L, doc.clips.first { it.id == v1Id }.durationMs)
+
+        // Move clip to adjacent compatible track (up to Overlay)
+        doc = TimelineEngine.moveClipToAdjacentTrack(doc, v1Id, -1)
+        assertEquals("track_overlay", doc.clips.first { it.id == v1Id }.trackId)
+        doc = TimelineEngine.moveClipToAdjacentTrack(doc, v1Id, 1)
+        assertEquals("track_v1", doc.clips.first { it.id == v1Id }.trackId)
+
+        // Blade All tracks at 1500ms
+        doc = TimelineEngine.splitAllTracksAt(doc, 1_500L)
+        assertEquals(4, doc.clips.size)
+
+        // Extract Loop range
+        doc = doc.copy(loopStartMs = 1_500L, loopEndMs = 2_500L)
+        doc = TimelineEngine.extractLoopRange(doc)
+        assertTrue(doc.clips.none { it.startTimeMs >= 1_500L && it.startTimeMs + it.durationMs <= 2_500L && it.trackId == "track_v1" && it.durationMs == 1_000L })
+
+        // Motion presets & reverse keyframes
+        val targetId = doc.clips.first { it.trackId == "track_v1" }.id
+        doc = TimelineEngine.applyMotionPreset(doc, targetId, "Ken Burns In")
+        val kfs = doc.clips.first { it.id == targetId }.keyframes
+        assertEquals(2, kfs.size)
+        assertEquals(1.0f, kfs.first().value, 0.01f)
+        assertEquals(1.24f, kfs.last().value, 0.01f)
+
+        doc = TimelineEngine.reverseClipKeyframes(doc, targetId)
+        val revKfs = doc.clips.first { it.id == targetId }.keyframes
+        assertEquals(1.24f, revKfs.first().value, 0.01f)
+
+        // Shader recipe & bypass
+        doc = TimelineEngine.applyShaderRecipe(doc, targetId, "AMV Cyberpunk")
+        assertEquals(3, doc.clips.first { it.id == targetId }.effects.size)
+        doc = TimelineEngine.toggleClipEffectsBypass(doc, targetId)
+        assertTrue(doc.clips.first { it.id == targetId }.effectsBypassed)
+        doc = TimelineEngine.clearClipEffects(doc, targetId)
+        assertTrue(doc.clips.first { it.id == targetId }.effects.isEmpty())
+
+        // PiP Overlay duplicate
+        val beforeCount = doc.clips.size
+        doc = TimelineEngine.duplicateClipAsOverlay(doc, targetId)
+        assertEquals(beforeCount + 1, doc.clips.size)
+
+        // Auto Beat-Cut Sync
+        doc = TimelineEngine.addMarker(doc, 500L, "Beat", true)
+        doc = TimelineEngine.addMarker(doc, 1_000L, "Beat", true)
+        doc = TimelineEngine.autoAlignClipsToBeatGrid(doc)
+        assertEquals(500L, doc.clips.first { it.trackId == "track_v1" }.startTimeMs)
+
+        // GitHub URL & owner/repo parsing
+        assertEquals("kairo-org" to "kairo-android", GitHubReleasesUpdater.parseGitHubRepoInput("https://github.com/kairo-org/kairo-android.git"))
+        assertEquals("octocat" to "hello-world", GitHubReleasesUpdater.parseGitHubRepoInput("octocat/hello-world"))
+        assertEquals(null, GitHubReleasesUpdater.parseGitHubRepoInput("invalid_single_token"))
     }
 }

@@ -550,6 +550,13 @@ fun MultiTrackTimelineView(
     onTrimClip: (clipId: String, deltaStartMs: Long, deltaEndMs: Long) -> Unit,
     onToggleMultiSelect: () -> Unit,
     onToggleSnap: () -> Unit,
+    onZoomFit: () -> Unit = {},
+    onSplitAllTracks: () -> Unit = {},
+    onJumpMarker: (Boolean) -> Unit = {},
+    onSnapPlayheadBeat: () -> Unit = {},
+    onDeleteMarker: (String) -> Unit = {},
+    onDeleteTrack: (String) -> Unit = {},
+    onClearSoloMute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val kairoColors = LocalKairoColors.current
@@ -673,6 +680,43 @@ fun MultiTrackTimelineView(
                     ) {
                         Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", modifier = Modifier.size(17.dp))
                     }
+                    TimelineToolToggle(
+                        label = "Fit",
+                        active = false,
+                        icon = null,
+                        tag = "timeline_zoom_fit_button",
+                        onClick = onZoomFit,
+                    )
+                    TimelineToolToggle(
+                        label = "Blade All",
+                        active = false,
+                        icon = null,
+                        tag = "timeline_blade_all_button",
+                        onClick = onSplitAllTracks,
+                    )
+                    if (document.markers.isNotEmpty()) {
+                        TimelineToolToggle(
+                            label = "< M",
+                            active = false,
+                            icon = null,
+                            tag = "timeline_prev_marker_button",
+                            onClick = { onJumpMarker(false) },
+                        )
+                        TimelineToolToggle(
+                            label = "M >",
+                            active = false,
+                            icon = null,
+                            tag = "timeline_next_marker_button",
+                            onClick = { onJumpMarker(true) },
+                        )
+                        TimelineToolToggle(
+                            label = "Beat",
+                            active = false,
+                            icon = null,
+                            tag = "timeline_snap_beat_button",
+                            onClick = onSnapPlayheadBeat,
+                        )
+                    }
                     Box {
                         TimelineToolToggle(
                             label = "+ Track",
@@ -691,6 +735,44 @@ fun MultiTrackTimelineView(
                                     },
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (document.markers.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    document.markers.sortedBy { it.timeMs }.forEach { marker ->
+                        val accent = if (marker.isBeatMarker) Color(0xFFA855F7) else Color(0xFF38BDF8)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                .clickable { onSeekMs(marker.timeMs) }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("marker_pill_${marker.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = "${marker.label} ${formatTimecode(marker.timeMs, document.targetFps)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFE2E8F0),
+                            )
+                            Text(
+                                text = "×",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accent,
+                                modifier = Modifier.clickable { onDeleteMarker(marker.id) },
+                            )
                         }
                     }
                 }
@@ -766,6 +848,8 @@ fun MultiTrackTimelineView(
                                 onRenameTrack = { onRenameTrack(track.id, track.name) },
                                 onToggleFlag = { flag -> onToggleTrackFlag(track.id, flag) },
                                 onMoveTrack = { dir -> onMoveTrack(track.id, dir) },
+                                onDeleteTrack = { onDeleteTrack(track.id) },
+                                onClearSoloMute = onClearSoloMute,
                             )
                         }
                     }
@@ -1007,6 +1091,8 @@ private fun TimelineTrackRailCell(
     onRenameTrack: () -> Unit,
     onToggleFlag: (String) -> Unit,
     onMoveTrack: (Int) -> Unit,
+    onDeleteTrack: () -> Unit = {},
+    onClearSoloMute: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val accentColor = when (track.type) {
@@ -1106,6 +1192,15 @@ private fun TimelineTrackRailCell(
                         DropdownMenuItem(
                             text = { Text("Rename Track") },
                             onClick = { menuOpen = false; onRenameTrack() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear All Solo/Mute") },
+                            onClick = { menuOpen = false; onClearSoloMute() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (track.id == "track_v1") "Primary Video (Locked)" else "Delete Track") },
+                            enabled = track.id != "track_v1",
+                            onClick = { menuOpen = false; onDeleteTrack() },
                         )
                     }
                 }

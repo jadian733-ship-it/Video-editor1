@@ -108,6 +108,26 @@ enum class EffectType(
     IMPACT_FRAME("Impact Frame", EffectCategory.ANIME_AMV, 0.8f, "Threshold", "Tint"),
     ECHO_TRAIL("Echo Trail", EffectCategory.ANIME_AMV, 0.55f, "Offset", "Decay"),
     HALFTONE_MANGA("Manga Halftone", EffectCategory.ANIME_AMV, 0.65f, "Dot Scale", "Contrast"),
+    ANAMORPHIC_STREAK("Anamorphic Streak", EffectCategory.GLOW_LIGHT, 0.6f, "Length", "Hue Shift"),
+    GOLD_GLINT("Gold Glint", EffectCategory.GLOW_LIGHT, 0.55f, "Threshold", "Sparkle"),
+    SUNSET_WARM("Sunset Warmth", EffectCategory.GLOW_LIGHT, 0.55f, "Warmth", "Horizon"),
+    STROBE_PULSE("Strobe Beat Pulse", EffectCategory.GLOW_LIGHT, 0.65f, "Rate", "Depth"),
+    VAPORWAVE("Vaporwave 84", EffectCategory.COLOUR_STYLIZE, 0.65f, "Neon Mix", "Haze"),
+    DUOTONE("Duotone Split", EffectCategory.COLOUR_STYLIZE, 0.7f, "Palette", "Contrast"),
+    THERMAL("Thermal Vision", EffectCategory.COLOUR_STYLIZE, 0.75f, "Heat Bias", "Mix"),
+    NEGATIVE("Film Negative", EffectCategory.COLOUR_STYLIZE, 0.85f, "Tint", "Mix"),
+    POSTERIZE("Cel Posterize", EffectCategory.COLOUR_STYLIZE, 0.6f, "Levels", "Edge"),
+    OLD_CINEMA("Old Cinema 1920", EffectCategory.COLOUR_STYLIZE, 0.65f, "Sepia", "Scratches"),
+    DREAMY_SOFT("Dreamy Soft Focus", EffectCategory.COLOUR_STYLIZE, 0.55f, "Orton Mix", "Spread"),
+    SOLARIZE("Solarize Curve", EffectCategory.COLOUR_STYLIZE, 0.6f, "Threshold", "Mix"),
+    FISHEYE_WIDE("Fisheye Lens", EffectCategory.COLOUR_STYLIZE, 0.6f, "Bulge", "Margin"),
+    TILT_SHIFT("Tilt-Shift Mini", EffectCategory.COLOUR_STYLIZE, 0.6f, "Band Y", "Feather"),
+    VHS_TAPE("VHS Tracking", EffectCategory.GLITCH_RGB, 0.65f, "Bleed", "Tracking"),
+    PIXELATE_MOSAIC("Pixelate Mosaic", EffectCategory.GLITCH_RGB, 0.55f, "Block Size", "Mix"),
+    CYBER_GRID("Cyber HUD Grid", EffectCategory.GLITCH_RGB, 0.55f, "Grid Scale", "Pulse"),
+    EDGE_DETECT("Neon Edge Detect", EffectCategory.ANIME_AMV, 0.65f, "Sensitivity", "Glow"),
+    PRISM_KALEIDO("Prism Kaleidoscope", EffectCategory.ANIME_AMV, 0.6f, "Segments", "Spin"),
+    CROSS_HATCH("Manga Crosshatch", EffectCategory.ANIME_AMV, 0.65f, "Density", "Ink"),
 }
 
 @Serializable
@@ -220,6 +240,8 @@ data class TextLayerConfig(
     val pseudo3dDepth: Float = 0.25f,
     val animationPreset: String = "Slide Up",
     val wordByWordCaptions: Boolean = false,
+    val verticalPosition: String = "BOTTOM", // TOP, CENTER, LOWER_THIRD, BOTTOM
+    val alignment: String = "CENTER", // LEFT, CENTER, RIGHT
 )
 
 @Serializable
@@ -256,6 +278,7 @@ data class TimelineClip(
     val audioMix: AudioMixConfig = AudioMixConfig(),
     val textConfig: TextLayerConfig? = null,
     val effects: List<EffectNode> = emptyList(),
+    val effectsBypassed: Boolean = false,
     val keyframes: List<KeyframePoint> = emptyList(),
     val speedRamp: List<SpeedRampPoint> = emptyList(),
     val groupId: String? = null,

@@ -140,6 +140,34 @@ class MainViewModel(
         }
     }
 
+    fun duplicateProject(projectId: String) {
+        viewModelScope.launch {
+            val copy = container.localProjectRepository.duplicateProject(projectId)
+            _bannerMessage.value = if (copy != null) "Duplicated as '${copy.title}'" else "Could not duplicate project"
+        }
+    }
+
+    fun renameProjectOnHome(projectId: String, newTitle: String) {
+        viewModelScope.launch {
+            container.localProjectRepository.renameProjectTitle(projectId, newTitle)
+            _bannerMessage.value = "Renamed project"
+        }
+    }
+
+    fun setProjectFolder(projectId: String, folderName: String) {
+        viewModelScope.launch {
+            container.localProjectRepository.moveProjectFolder(projectId, folderName)
+            _bannerMessage.value = "Moved to folder '$folderName'"
+        }
+    }
+
+    fun clearCompletedExports() {
+        viewModelScope.launch {
+            container.localProjectRepository.clearFinishedExports()
+            _bannerMessage.value = "Cleared finished export jobs"
+        }
+    }
+
     fun togglePresetFavorite(preset: UserPresetEntity) {
         viewModelScope.launch {
             container.localProjectRepository.togglePresetFavorite(preset.id, !preset.favorite)
@@ -229,6 +257,12 @@ class MainViewModel(
     fun setDefaultBitrate(mbps: Float) = viewModelScope.launch { container.preferencesRepository.updateDefaultBitrate(mbps) }
     fun setDefaultCodec(codec: ExportCodec) = viewModelScope.launch { container.preferencesRepository.updateDefaultCodec(codec) }
     fun setGitHubRepo(owner: String, repo: String) = viewModelScope.launch { container.preferencesRepository.updateGitHubRepo(owner, repo) }
+    fun setGitHubRepoFromInput(rawInput: String): Boolean {
+        val parsed = com.example.updates.GitHubReleasesUpdater.parseGitHubRepoInput(rawInput) ?: return false
+        setGitHubRepo(parsed.first, parsed.second)
+        _bannerMessage.value = "GitHub repository set to ${parsed.first}/${parsed.second}"
+        return true
+    }
     fun setUpdateChannel(channel: UpdateChannel) = viewModelScope.launch { container.preferencesRepository.updateChannel(channel) }
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { container.preferencesRepository.updateAutoCheckUpdates(enabled) }
     fun setTelemetryOptIn(enabled: Boolean) = viewModelScope.launch { container.preferencesRepository.updateTelemetryOptIn(enabled) }

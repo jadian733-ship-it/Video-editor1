@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +19,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -327,6 +330,7 @@ fun SettingsScreen(
     onSetDefaultBitrate: (Float) -> Unit,
     onSetDefaultCodec: (ExportCodec) -> Unit,
     onSetGitHubRepo: (String, String) -> Unit,
+    onSetGitHubRepoInput: (String) -> Boolean = { false },
     onSetUpdateChannel: (UpdateChannel) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit,
@@ -344,6 +348,16 @@ fun SettingsScreen(
     val context = LocalContext.current
     var repoOwner by remember(preferences.githubRepoOwner) { mutableStateOf(preferences.githubRepoOwner) }
     var repoName by remember(preferences.githubRepoName) { mutableStateOf(preferences.githubRepoName) }
+    var repoQuickInput by remember(preferences.githubRepoOwner, preferences.githubRepoName) {
+        mutableStateOf(
+            if (preferences.githubRepoOwner.isNotBlank() && preferences.githubRepoName.isNotBlank()) {
+                "${preferences.githubRepoOwner}/${preferences.githubRepoName}"
+            } else {
+                ""
+            },
+        )
+    }
+    var repoInputError by remember { mutableStateOf<String?>(null) }
     var includePaths by remember { mutableStateOf(false) }
     var diagnosticsPreview by remember { mutableStateOf<String?>(null) }
     var showAuditDialog by remember { mutableStateOf(false) }
@@ -442,12 +456,55 @@ fun SettingsScreen(
             }
         }
 
-        // GitHub Releases Updater
+        // GitHub Releases Updater & Auto-Build CI
         item {
             KairoSectionCard(
-                title = "GitHub Releases Updater",
+                title = "GitHub Releases Updater & APK CI",
                 subtitle = "Installed v${updaterState.installedVersion} • SHA-256 + Signing Cert Verified",
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(Icons.Rounded.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Auto-Build APK on Git Push: pushing commits triggers .github/workflows/build-apk.yml, runs unit tests, signs the APK with matching debug.keystore, computes SHA-256, and attaches a downloadable .apk under GitHub Releases & Actions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = repoQuickInput,
+                        onValueChange = {
+                            repoQuickInput = it
+                            repoInputError = null
+                        },
+                        label = { Text("Paste GitHub URL or owner/repo") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("github_repo_quick_input"),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (!onSetGitHubRepoInput(repoQuickInput)) {
+                                repoInputError = "Enter owner/repo or https://github.com/owner/repo"
+                            } else {
+                                repoInputError = null
+                            }
+                        },
+                        modifier = Modifier.testTag("apply_github_repo_input_button"),
+                    ) {
+                        Text("Apply")
+                    }
+                }
+                repoInputError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.error)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = repoOwner,
@@ -484,6 +541,32 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (updaterState.isChecking) "Checking..." else "Check Updates")
+                    }
+                }
+                if (repoOwner.isNotBlank() && repoName.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val uri = Uri.parse("https://github.com/${repoOwner.trim()}/${repoName.trim()}/actions")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            },
+                            modifier = Modifier.weight(1f).testTag("open_github_actions_button"),
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("GitHub Actions")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val uri = Uri.parse("https://github.com/${repoOwner.trim()}/${repoName.trim()}/releases")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            },
+                            modifier = Modifier.weight(1f).testTag("open_github_releases_button"),
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Releases Page")
+                        }
                     }
                 }
 

@@ -107,6 +107,28 @@ class GitHubReleasesUpdater(private val context: Context) {
 
     fun whatsNewCatalog(): List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            versionTag = "v1.1.0",
+            releaseDate = "2026-12-07",
+            headline = "50-Shader GPU Engine, Colour Wheels, NLE Blade All & CI APK Auto-Builds",
+            experimental = false,
+            newFeatures = listOf(
+                "20 new OpenGL ES shaders (50 total): Vaporwave, VHS Tracking, Anamorphic Streak, Duotone, Thermal, Posterize, Neon Edge, Kaleidoscope, Fisheye, Tilt-Shift & more",
+                "RGB Lift/Gamma/Gain colour grading, Shadows/Highlights/Vibrance controls, 11 LUT curves & live Luma/RGB scope canvas",
+                "16 precision NLE tools: Frame nudge, Trim In/Out to Playhead, Blade All, Extract Loop, Track migration, PiP Presets & Motion Blueprints",
+                "9 synthesized 16-bit PCM SFX + 6 Mastering EQ presets with live frequency response curve",
+                "Automated GitHub Actions APK pipeline builds & publishes signed downloadable APKs on every git push",
+            ),
+            improvements = listOf(
+                "Home project sorting (Newest / Title / Clips), duplicate/rename/folder actions, and 1-tap Share MP4 export",
+                "Smart GitHub repo URL/slug parser and direct Actions/Releases deep links in Settings",
+            ),
+            fixes = listOf(
+                "Packaged GLSL uniform vec4 packing for broader Android OpenGL ES GPU compatibility",
+            ),
+            tryRouteLabel = "Open Studio",
+            tryRouteKey = "STUDIO",
+        ),
+        WhatsNewEntry(
             versionTag = "v1.0.0",
             releaseDate = "2026-12-06",
             headline = "KAIRO Workstation Launch — Media3 + OpenGL ES + Creator Ecosystem",
@@ -356,4 +378,24 @@ class GitHubReleasesUpdater(private val context: Context) {
 
     private fun sha256Bytes(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        fun parseGitHubRepoInput(raw: String): Pair<String, String>? {
+            val cleaned = raw.trim()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .removePrefix("www.")
+                .removePrefix("github.com/")
+                .trim('/')
+                .substringBefore('#')
+                .substringBefore('?')
+            val parts = cleaned.split('/').filter { it.isNotBlank() }
+            if (parts.size < 2) return null
+            val owner = parts[0].trim()
+            val repo = parts[1].removeSuffix(".git").trim()
+            if (owner.isBlank() || repo.isBlank()) return null
+            if (!owner.matches(Regex("[A-Za-z0-9_.-]+")) || !repo.matches(Regex("[A-Za-z0-9_.-]+"))) return null
+            return owner to repo
+        }
+    }
 }

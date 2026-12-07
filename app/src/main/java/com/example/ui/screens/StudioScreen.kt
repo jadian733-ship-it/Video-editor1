@@ -280,6 +280,21 @@ fun StudioScreen(
                 PaletteCommand("studio_doctor", "Open Render Doctor & Diagnostics", "Studio • Health", "Alt+D") {
                     showDiagnosticsDialog = true
                 },
+                PaletteCommand("studio_blade_all", "Blade All Tracks at Playhead", "Studio • Timeline", "Shift+S") {
+                    viewModel.splitAllAtPlayhead()
+                },
+                PaletteCommand("studio_beat_cut_sync", "Auto Beat-Cut Sync Clips", "Studio • AMV", "Alt+B") {
+                    viewModel.autoAlignClipsToBeatGrid()
+                },
+                PaletteCommand("studio_fx_bypass", "Toggle Clip FX Bypass", "Studio • Effects", "B") {
+                    viewModel.toggleSelectedEffectsBypass()
+                },
+                PaletteCommand("studio_zoom_fit", "Zoom-to-Fit Timeline", "Studio • Timeline", "Z") {
+                    viewModel.zoomToFitTimeline()
+                },
+                PaletteCommand("studio_auto_balance", "Auto-Balance Clip Colour", "Studio • Colour", "Alt+C") {
+                    viewModel.autoBalanceColourGrade()
+                },
                 PaletteCommand("studio_export", "Jump to Export & Render Queue", "Studio • Export", "Ctrl+E") {
                     openWorkspaceInspector(StudioWorkspace.EXPORT)
                 },
@@ -539,6 +554,30 @@ fun StudioScreen(
                 onCancelExport = onCancelExport,
                 onImportVideo = launchVisualImport,
                 onImportAudio = launchAudioImport,
+                onNudgeSelected = viewModel::nudgeSelected,
+                onAlignSelectedToPlayhead = viewModel::alignSelectedToPlayhead,
+                onMoveSelectedToTrackDirection = viewModel::moveSelectedToTrackDirection,
+                onTrimStartToPlayhead = viewModel::trimStartToPlayhead,
+                onTrimEndToPlayhead = viewModel::trimEndToPlayhead,
+                onSplitAllAtPlayhead = viewModel::splitAllAtPlayhead,
+                onExtractLoopRange = viewModel::extractLoopRange,
+                onDuplicateSelectedAsOverlay = viewModel::duplicateSelectedAsOverlay,
+                onSelectAllOnTrack = { viewModel.selectAllOnTrack() },
+                onSelectClipsAfterPlayhead = viewModel::selectClipsAfterPlayhead,
+                onAutoAlignClipsToBeatGrid = viewModel::autoAlignClipsToBeatGrid,
+                onToggleEffectsBypass = viewModel::toggleSelectedEffectsBypass,
+                onClearEffects = viewModel::clearSelectedEffects,
+                onApplyShaderRecipe = viewModel::applyShaderRecipe,
+                onApplyMotionPreset = viewModel::applyMotionPreset,
+                onReverseKeyframes = viewModel::reverseSelectedKeyframes,
+                onSeekToTimeMs = viewModel::setPlayheadMs,
+                onCopyAudioMix = viewModel::copyAudioMix,
+                onPasteAudioMix = viewModel::pasteAudioMix,
+                onApplyAudioMasteringPreset = viewModel::applyAudioMasteringPreset,
+                onCopyColourGrade = viewModel::copyColourGrade,
+                onPasteColourGrade = viewModel::pasteColourGrade,
+                onAutoBalanceColourGrade = viewModel::autoBalanceColourGrade,
+                onClearFinishedExports = viewModel::clearFinishedExports,
             )
         }
 
@@ -601,6 +640,13 @@ fun StudioScreen(
                         onTrimClip = viewModel::trimClipById,
                         onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
                         onToggleSnap = viewModel::toggleSnap,
+                        onZoomFit = viewModel::zoomToFitTimeline,
+                        onSplitAllTracks = viewModel::splitAllAtPlayhead,
+                        onJumpMarker = viewModel::jumpToMarker,
+                        onSnapPlayheadBeat = viewModel::snapPlayheadToNearestBeat,
+                        onDeleteMarker = viewModel::deleteMarker,
+                        onDeleteTrack = viewModel::deleteTrack,
+                        onClearSoloMute = viewModel::clearAllSoloAndMute,
                         modifier = Modifier.weight(1f),
                     )
 
@@ -704,6 +750,13 @@ fun StudioScreen(
                 onTrimClip = viewModel::trimClipById,
                 onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
                 onToggleSnap = viewModel::toggleSnap,
+                onZoomFit = viewModel::zoomToFitTimeline,
+                onSplitAllTracks = viewModel::splitAllAtPlayhead,
+                onJumpMarker = viewModel::jumpToMarker,
+                onSnapPlayheadBeat = viewModel::snapPlayheadToNearestBeat,
+                onDeleteMarker = viewModel::deleteMarker,
+                onDeleteTrack = viewModel::deleteTrack,
+                onClearSoloMute = viewModel::clearAllSoloAndMute,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 4.dp),
             )
 

@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
@@ -86,6 +88,10 @@ fun HomeScreen(
     onCreateProject: (title: String, ratio: AspectRatioPreset, fps: Int, isAmv: Boolean) -> Unit,
     onOpenProject: (projectId: String, amvMode: Boolean) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onDuplicateProject: (String) -> Unit = {},
+    onRenameProject: (String, String) -> Unit = { _, _ -> },
+    onMoveProjectFolder: (String, String) -> Unit = { _, _ -> },
+    onClearCompletedExports: () -> Unit = {},
     onOpenTemplates: () -> Unit,
     onOpenWhatsNew: () -> Unit,
     onOpenCommandPalette: () -> Unit,
@@ -94,14 +100,17 @@ fun HomeScreen(
     val kairoColors = LocalKairoColors.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedFolder by remember { mutableStateOf("All") }
+    var projectSort by remember { mutableStateOf("Newest") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var createAsAmv by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ProjectEntity?>(null) }
 
     val folders = remember(projects) {
-        listOf("All", "AMV") + projects.map { it.folderName }.distinct().sorted()
+        (listOf("All", "AMV", "Default", "Client", "Drafts") + projects.map { it.folderName }).distinct()
     }
-    val filteredProjects = remember(projects, searchQuery, selectedFolder) {
-        projects.filter { p ->
+    val totalClips = remember(projects) { projects.sumOf { it.clipCount } }
+    val filteredProjects = remember(projects, searchQuery, selectedFolder, projectSort) {
+        val base = projects.filter { p ->
             val matchesQuery = searchQuery.isBlank() || p.title.contains(searchQuery, ignoreCase = true)
             val matchesFolder = when (selectedFolder) {
                 "All" -> true
@@ -109,6 +118,11 @@ fun HomeScreen(
                 else -> p.folderName == selectedFolder
             }
             matchesQuery && matchesFolder
+        }
+        when (projectSort) {
+            "Title" -> base.sortedBy { it.title.lowercase() }
+            "Clips" -> base.sortedByDescending { it.clipCount }
+            else -> base.sortedByDescending { it.updatedAt }
         }
     }
 
@@ -251,6 +265,10 @@ fun HomeScreen(
                         "${capabilities.availableRamMb} MB Avail RAM",
                         accent = MaterialTheme.colorScheme.primary,
                     )
+                    KairoMetricBadge(
+                        "${projects.size} Projects • $totalClips Clips",
+                        accent = MaterialTheme.colorScheme.secondary,
+                    )
                 }
             }
         }
@@ -258,7 +276,15 @@ fun HomeScreen(
         // Active Export Queue Banner if any jobs exist
         if (exportJobs.isNotEmpty()) {
             item {
-                KairoSectionCard(title = "Render & Export Queue", subtitle = "${exportJobs.size} export task(s)") {
+                KairoSectionCard(
+                    title = "Render & Export Queue",
+                    subtitle = "${exportJobs.size} export task(s)",
+                    trailing = {
+                        if (exportJobs.any { it.status == "COMPLETED" || it.status == "FAILED" || it.status == "CANCELLED" }) {
+                            TextButton(onClick = onClearCompletedExports) { Text("Clear Finished") }
+                        }
+                    },
+                ) {
                     exportJobs.take(3).forEach { job ->
                         Column(
                             modifier = Modifier
@@ -327,6 +353,21 @@ fun HomeScreen(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Sort:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("Newest", "Title", "Clips").forEach { sortMode ->
+                        FilterChip(
+                            selected = projectSort == sortMode,
+                            onClick = { projectSort = sortMode },
+                            label = { Text(sortMode) },
+                            modifier = Modifier.testTag("project_sort_$sortMode"),
+                        )
+                    }
+                }
             }
         }
 
@@ -362,6 +403,18 @@ fun HomeScreen(
                                 KairoMetricBadge("AMV", accent = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(
+                                onClick = { renameTarget = proj },
+                                modifier = Modifier.testTag("rename_project_${proj.id}"),
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Rename project", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
+                                onClick = { onDuplicateProject(proj.id) },
+                                modifier = Modifier.testTag("duplicate_project_${proj.id}"),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate project", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
                                 onClick = { onDeleteProject(proj.id) },
                                 modifier = Modifier.testTag("delete_project_${proj.id}"),
                             ) {
@@ -370,6 +423,19 @@ fun HomeScreen(
                         }
                     },
                 ) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf("Default", "AMV", "Client", "Drafts").forEach { fTag ->
+                            FilterChip(
+                                selected = proj.folderName == fTag,
+                                onClick = { onMoveProjectFolder(proj.id, fTag) },
+                                label = { Text(fTag) },
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -398,6 +464,32 @@ fun HomeScreen(
             onConfirm = { title, ratio, fps, isAmv ->
                 showCreateDialog = false
                 onCreateProject(title, ratio, fps, isAmv)
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var nextTitle by remember(target.id) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename Project") },
+            text = {
+                OutlinedTextField(
+                    value = nextTitle,
+                    onValueChange = { nextTitle = it },
+                    label = { Text("Project Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (nextTitle.isNotBlank()) onRenameProject(target.id, nextTitle)
+                    renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
             },
         )
     }

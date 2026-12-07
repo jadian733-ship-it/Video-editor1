@@ -701,6 +701,370 @@ object TimelineEngine {
         BlendModeType.OVERLAY -> "High-contrast compositing"
     }
 
+    fun nudgeClip(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        deltaMs: Long,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val nextStart = (target.startTimeMs + deltaMs).coerceAtLeast(0L)
+        return replaceClip(doc, target.copy(startTimeMs = nextStart))
+    }
+
+    fun alignClipToPlayhead(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        playheadMs: Long,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        return replaceClip(doc, target.copy(startTimeMs = playheadMs.coerceAtLeast(0L)))
+    }
+
+    fun moveClipToAdjacentTrack(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        direction: Int,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val ordered = doc.tracks.sortedBy { it.orderIndex }
+        val currentIdx = ordered.indexOfFirst { it.id == target.trackId }
+        if (currentIdx < 0) return doc
+        fun compatible(a: TrackType, b: TrackType): Boolean =
+            a == b || (a in setOf(TrackType.VIDEO, TrackType.OVERLAY, TrackType.IMAGE) && b in setOf(TrackType.VIDEO, TrackType.OVERLAY, TrackType.IMAGE))
+
+        var cursor = currentIdx + direction
+        while (cursor in ordered.indices) {
+            val candidate = ordered[cursor]
+            if (!candidate.locked && compatible(candidate.type, target.mediaType)) {
+                return replaceClip(doc, target.copy(trackId = candidate.id))
+            }
+            cursor += direction
+        }
+        return doc
+    }
+
+    fun trimStartToPlayhead(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        playheadMs: Long,
+        ripple: Boolean = false,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val maxStart = target.startTimeMs + target.durationMs - MIN_CLIP_DURATION_MS
+        val clampedPlayhead = playheadMs.coerceIn(target.startTimeMs, maxStart)
+        val trimmedDelta = clampedPlayhead - target.startTimeMs
+        if (trimmedDelta <= 0L) return doc
+
+        val updated = target.copy(
+            startTimeMs = if (ripple) target.startTimeMs else clampedPlayhead,
+            sourceTrimStartMs = target.sourceTrimStartMs + (trimmedDelta * target.speed).toLong(),
+            durationMs = (target.durationMs - trimmedDelta).coerceAtLeast(MIN_CLIP_DURATION_MS),
+            keyframes = target.keyframes
+                .filter { it.timeOffsetMs >= trimmedDelta }
+                .map { it.copy(timeOffsetMs = it.timeOffsetMs - trimmedDelta) },
+        )
+        val nextClips = doc.clips.map { clip ->
+            when {
+                clip.id == clipId -> updated
+                ripple && clip.trackId == target.trackId && clip.startTimeMs > target.startTimeMs ->
+                    clip.copy(startTimeMs = (clip.startTimeMs - trimmedDelta).coerceAtLeast(0L))
+                else -> clip
+            }
+        }
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
+    fun trimEndToPlayhead(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        playheadMs: Long,
+        ripple: Boolean = false,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val minEnd = target.startTimeMs + MIN_CLIP_DURATION_MS
+        val maxEnd = target.startTimeMs + target.durationMs
+        val clampedPlayhead = playheadMs.coerceIn(minEnd, maxEnd)
+        val removedMs = maxEnd - clampedPlayhead
+        if (removedMs <= 0L) return doc
+
+        val newDuration = (clampedPlayhead - target.startTimeMs).coerceAtLeast(MIN_CLIP_DURATION_MS)
+        val updated = target.copy(
+            durationMs = newDuration,
+            keyframes = target.keyframes.filter { it.timeOffsetMs <= newDuration },
+        )
+        val nextClips = doc.clips.map { clip ->
+            when {
+                clip.id == clipId -> updated
+                ripple && clip.trackId == target.trackId && clip.startTimeMs > target.startTimeMs ->
+                    clip.copy(startTimeMs = (clip.startTimeMs - removedMs).coerceAtLeast(0L))
+                else -> clip
+            }
+        }
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
+    fun splitAllTracksAt(
+        doc: TimelineProjectDocument,
+        atMs: Long,
+    ): TimelineProjectDocument {
+        var next = doc
+        val targetIds = doc.clips.filter { clip ->
+            !isTrackLocked(doc, clip.trackId) &&
+                atMs > clip.startTimeMs + MIN_CLIP_DURATION_MS &&
+                atMs < clip.startTimeMs + clip.durationMs - MIN_CLIP_DURATION_MS
+        }.map { it.id }
+        targetIds.forEach { id ->
+            next = splitClipAt(next, id, atMs)
+        }
+        return next
+    }
+
+    fun extractLoopRange(doc: TimelineProjectDocument): TimelineProjectDocument {
+        if (doc.loopEndMs <= doc.loopStartMs + 50L) return doc
+        val rangeStart = doc.loopStartMs
+        val rangeEnd = doc.loopEndMs
+        val rangeLen = rangeEnd - rangeStart
+        val updatedClips = mutableListOf<TimelineClip>()
+
+        doc.clips.forEach { clip ->
+            if (isTrackLocked(doc, clip.trackId)) {
+                updatedClips.add(clip)
+                return@forEach
+            }
+            val clipEnd = clip.startTimeMs + clip.durationMs
+            when {
+                clipEnd <= rangeStart -> updatedClips.add(clip)
+                clip.startTimeMs >= rangeEnd -> {
+                    updatedClips.add(
+                        if (doc.rippleModeEnabled) {
+                            clip.copy(startTimeMs = (clip.startTimeMs - rangeLen).coerceAtLeast(0L))
+                        } else clip
+                    )
+                }
+                clip.startTimeMs >= rangeStart && clipEnd <= rangeEnd -> {
+                    // Fully inside loop range -> removed
+                }
+                clip.startTimeMs < rangeStart && clipEnd > rangeEnd -> {
+                    // Spans across entire loop range -> split and keep outer halves
+                    val leftDur = (rangeStart - clip.startTimeMs).coerceAtLeast(MIN_CLIP_DURATION_MS)
+                    val rightDur = (clipEnd - rangeEnd).coerceAtLeast(MIN_CLIP_DURATION_MS)
+                    val left = clip.copy(durationMs = leftDur)
+                    val rightStart = if (doc.rippleModeEnabled) rangeStart else rangeEnd
+                    val right = clip.copy(
+                        id = UUID.randomUUID().toString(),
+                        title = "${clip.title} (2)",
+                        startTimeMs = rightStart,
+                        durationMs = rightDur,
+                        sourceTrimStartMs = clip.sourceTrimStartMs + ((rangeEnd - clip.startTimeMs) * clip.speed).toLong(),
+                    )
+                    updatedClips.add(left)
+                    updatedClips.add(right)
+                }
+                clip.startTimeMs < rangeStart -> {
+                    updatedClips.add(clip.copy(durationMs = (rangeStart - clip.startTimeMs).coerceAtLeast(MIN_CLIP_DURATION_MS)))
+                }
+                else -> {
+                    val trimHead = rangeEnd - clip.startTimeMs
+                    val remain = (clipEnd - rangeEnd).coerceAtLeast(MIN_CLIP_DURATION_MS)
+                    updatedClips.add(
+                        clip.copy(
+                            startTimeMs = if (doc.rippleModeEnabled) rangeStart else rangeEnd,
+                            durationMs = remain,
+                            sourceTrimStartMs = clip.sourceTrimStartMs + (trimHead * clip.speed).toLong(),
+                        )
+                    )
+                }
+            }
+        }
+        return doc.copy(clips = updatedClips, revision = doc.revision + 1)
+    }
+
+    fun deleteTrack(doc: TimelineProjectDocument, trackId: String): TimelineProjectDocument {
+        if (doc.tracks.size <= 1 || trackId == "track_v1") return doc
+        val remainingTracks = doc.tracks
+            .filterNot { it.id == trackId }
+            .sortedBy { it.orderIndex }
+            .mapIndexed { idx, t -> t.copy(orderIndex = idx) }
+        val remainingClips = doc.clips.filterNot { it.trackId == trackId }
+        return doc.copy(tracks = remainingTracks, clips = remainingClips, revision = doc.revision + 1)
+    }
+
+    fun clearAllSoloAndMute(doc: TimelineProjectDocument): TimelineProjectDocument {
+        return doc.copy(
+            tracks = doc.tracks.map { it.copy(muted = false, solo = false) },
+            revision = doc.revision + 1,
+        )
+    }
+
+    fun deleteMarker(doc: TimelineProjectDocument, markerId: String): TimelineProjectDocument {
+        return doc.copy(
+            markers = doc.markers.filterNot { it.id == markerId },
+            revision = doc.revision + 1,
+        )
+    }
+
+    fun autoAlignClipsToBeatGrid(
+        doc: TimelineProjectDocument,
+        trackId: String = "track_v1",
+    ): TimelineProjectDocument {
+        if (isTrackLocked(doc, trackId)) return doc
+        val beats = doc.markers.filter { it.isBeatMarker }.map { it.timeMs }.sorted()
+        val laneClips = doc.clips.filter { it.trackId == trackId }.sortedBy { it.startTimeMs }
+        if (laneClips.isEmpty()) return doc
+
+        val beatStepMs = (60_000.0 / doc.bpm.coerceIn(40f, 240f)).toLong().coerceAtLeast(260L)
+        val gridPoints = if (beats.size >= 2) beats else (0..64).map { it * beatStepMs }
+
+        var cursor = gridPoints.firstOrNull() ?: 0L
+        val alignedById = mutableMapOf<String, Pair<Long, Long>>()
+        laneClips.forEachIndexed { idx, clip ->
+            val startBeat = gridPoints.minByOrNull { abs(it - cursor) } ?: cursor
+            val nextBeat = gridPoints.firstOrNull { it > startBeat + MIN_CLIP_DURATION_MS }
+                ?: (startBeat + clip.durationMs.coerceAtLeast(beatStepMs))
+            val dur = if (idx < laneClips.lastIndex) {
+                (nextBeat - startBeat).coerceAtLeast(MIN_CLIP_DURATION_MS)
+            } else {
+                clip.durationMs.coerceAtLeast(MIN_CLIP_DURATION_MS)
+            }
+            alignedById[clip.id] = startBeat to dur
+            cursor = startBeat + dur
+        }
+        val nextClips = doc.clips.map { clip ->
+            val spec = alignedById[clip.id]
+            if (spec != null) clip.copy(startTimeMs = spec.first, durationMs = spec.second) else clip
+        }
+        return doc.copy(clips = nextClips, revision = doc.revision + 1)
+    }
+
+    fun reverseClipKeyframes(doc: TimelineProjectDocument, clipId: String): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (target.keyframes.isEmpty()) return doc
+        val reversed = target.keyframes.map { kf ->
+            kf.copy(timeOffsetMs = (target.durationMs - kf.timeOffsetMs).coerceIn(0L, target.durationMs))
+        }.sortedBy { it.timeOffsetMs }
+        return replaceClip(doc, target.copy(keyframes = reversed))
+    }
+
+    fun applyMotionPreset(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        presetName: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val dur = target.durationMs.coerceAtLeast(MIN_CLIP_DURATION_MS)
+        val kfs = when (presetName) {
+            "Ken Burns In" -> listOf(
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = 0L, value = 1.0f),
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = dur, value = 1.24f),
+            )
+            "Ken Burns Out" -> listOf(
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = 0L, value = 1.26f),
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = dur, value = 1.0f),
+            )
+            "Pop-In Bounce" -> listOf(
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = 0L, value = 0.65f),
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = (dur * 0.18f).toLong().coerceAtLeast(80L), value = 1.12f),
+                KeyframePoint(property = KeyframeProperty.SCALE, timeOffsetMs = (dur * 0.34f).toLong().coerceAtLeast(150L), value = 1.0f),
+            )
+            "Slide In Left" -> listOf(
+                KeyframePoint(property = KeyframeProperty.POS_X, timeOffsetMs = 0L, value = -0.75f),
+                KeyframePoint(property = KeyframeProperty.POS_X, timeOffsetMs = (dur * 0.25f).toLong().coerceAtLeast(120L), value = 0f),
+            )
+            "Fade In & Out" -> listOf(
+                KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = 0L, value = 0f),
+                KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = (dur * 0.15f).toLong().coerceAtLeast(80L), value = 1f),
+                KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = (dur * 0.85f).toLong().coerceAtLeast(160L), value = 1f),
+                KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = dur, value = 0f),
+            )
+            "Continuous Spin" -> listOf(
+                KeyframePoint(property = KeyframeProperty.ROTATION, timeOffsetMs = 0L, value = 0f, interpolation = InterpolationMode.LINEAR),
+                KeyframePoint(property = KeyframeProperty.ROTATION, timeOffsetMs = dur, value = 360f, interpolation = InterpolationMode.LINEAR),
+            )
+            else -> target.keyframes
+        }
+        return replaceClip(doc, target.copy(keyframes = kfs))
+    }
+
+    fun duplicateClipAsOverlay(doc: TimelineProjectDocument, clipId: String): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val overlayTrack = doc.tracks.firstOrNull { it.type == TrackType.OVERLAY && !it.locked }
+            ?: return addTrack(doc, TrackType.OVERLAY).let { withTrk ->
+                val trkId = withTrk.tracks.last { it.type == TrackType.OVERLAY }.id
+                val overlayCopy = target.copy(
+                    id = UUID.randomUUID().toString(),
+                    trackId = trkId,
+                    title = "${target.title} [PiP]",
+                    transform = target.transform.copy(scaleX = 0.42f, scaleY = 0.42f, posX = 0.48f, posY = -0.45f),
+                    keyframes = target.keyframes.map { it.copy(id = UUID.randomUUID().toString()) },
+                    effects = target.effects.map { it.copy(id = UUID.randomUUID().toString()) },
+                )
+                withTrk.copy(clips = withTrk.clips + overlayCopy, revision = withTrk.revision + 1)
+            }
+        val overlayCopy = target.copy(
+            id = UUID.randomUUID().toString(),
+            trackId = overlayTrack.id,
+            title = "${target.title} [PiP]",
+            transform = target.transform.copy(scaleX = 0.42f, scaleY = 0.42f, posX = 0.48f, posY = -0.45f),
+            keyframes = target.keyframes.map { it.copy(id = UUID.randomUUID().toString()) },
+            effects = target.effects.map { it.copy(id = UUID.randomUUID().toString()) },
+        )
+        return doc.copy(clips = doc.clips + overlayCopy, revision = doc.revision + 1)
+    }
+
+    fun toggleClipEffectsBypass(doc: TimelineProjectDocument, clipId: String): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        return replaceClip(doc, target.copy(effectsBypassed = !target.effectsBypassed))
+    }
+
+    fun clearClipEffects(doc: TimelineProjectDocument, clipId: String): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        return replaceClip(doc, target.copy(effects = emptyList(), effectsBypassed = false))
+    }
+
+    fun applyShaderRecipe(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        recipeName: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val nodes = when (recipeName) {
+            "AMV Cyberpunk" -> listOf(
+                EffectNode(type = EffectType.GLOW, intensity = 0.6f, paramA = 0.45f, paramB = 0.7f),
+                EffectNode(type = EffectType.ANAMORPHIC_STREAK, intensity = 0.55f, paramA = 0.6f, paramB = 0.5f),
+                EffectNode(type = EffectType.CHROMATIC_ABERRATION, intensity = 0.45f, paramA = 0.55f, paramB = 0.5f),
+            )
+            "Retro 90s OVA" -> listOf(
+                EffectNode(type = EffectType.VHS_TAPE, intensity = 0.6f, paramA = 0.5f, paramB = 0.45f),
+                EffectNode(type = EffectType.HALATION, intensity = 0.5f, paramA = 0.6f, paramB = 0.55f),
+                EffectNode(type = EffectType.GRAIN, intensity = 0.38f, paramA = 0.5f, paramB = 0.5f),
+            )
+            "Clean Cinema" -> listOf(
+                EffectNode(type = EffectType.SHARPEN, intensity = 0.35f, paramA = 0.5f, paramB = 0.45f),
+                EffectNode(type = EffectType.VIGNETTE, intensity = 0.42f, paramA = 0.55f, paramB = 0.5f),
+                EffectNode(type = EffectType.HALATION, intensity = 0.25f, paramA = 0.4f, paramB = 0.4f),
+            )
+            "Manga Ink Pro" -> listOf(
+                EffectNode(type = EffectType.CROSS_HATCH, intensity = 0.6f, paramA = 0.5f, paramB = 0.65f),
+                EffectNode(type = EffectType.SPEED_LINES, intensity = 0.55f, paramA = 0.6f, paramB = 0.4f),
+                EffectNode(type = EffectType.MANGA_FLASH, intensity = 0.45f, paramA = 0.5f, paramB = 0.5f),
+            )
+            "Vaporwave Dream" -> listOf(
+                EffectNode(type = EffectType.VAPORWAVE, intensity = 0.7f, paramA = 0.65f, paramB = 0.5f),
+                EffectNode(type = EffectType.DREAMY_SOFT, intensity = 0.5f, paramA = 0.6f, paramB = 0.5f),
+                EffectNode(type = EffectType.SCANLINES, intensity = 0.35f, paramA = 0.45f, paramB = 0.5f),
+            )
+            else -> target.effects
+        }
+        return replaceClip(doc, target.copy(effects = nodes, effectsBypassed = false))
+    }
+
     private fun isTrackLocked(doc: TimelineProjectDocument, trackId: String): Boolean =
         doc.tracks.firstOrNull { it.id == trackId }?.locked == true
 

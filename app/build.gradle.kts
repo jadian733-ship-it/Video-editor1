@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.kairo.vxqmtr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("kairoVersionCode") as? String)?.toIntOrNull() ?: 1
+    versionName = (project.findProperty("kairoVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
