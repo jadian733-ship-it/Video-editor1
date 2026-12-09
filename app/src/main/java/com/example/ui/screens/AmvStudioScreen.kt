@@ -33,10 +33,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -45,6 +47,8 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -72,7 +76,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,6 +110,7 @@ fun AmvStudioScreen(
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
     densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     onRelinkAsset: (assetId: String, uri: Uri) -> Unit,
     onCancelExport: (String) -> Unit,
     onOpenCommandPalette: () -> Unit = {},
@@ -297,6 +304,56 @@ fun AmvStudioScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    var amvModeMenuOpen by remember { mutableStateOf(false) }
+                    val modeTint = when (densityMode) {
+                        WorkspaceDensityMode.BEGINNER -> Color(0xFF34D399)
+                        WorkspaceDensityMode.STANDARD -> Color.White
+                        WorkspaceDensityMode.EXPERT -> kairoColors.kairoCyan
+                    }
+                    Box {
+                        Surface(
+                            onClick = { amvModeMenuOpen = true },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (densityMode == WorkspaceDensityMode.EXPERT) kairoColors.kairoCyan.copy(alpha = 0.16f) else kairoColors.editorPill,
+                            border = BorderStroke(1.dp, modeTint.copy(alpha = 0.45f)),
+                            modifier = Modifier.padding(end = 4.dp).testTag("amv_editing_mode_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = densityMode.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = modeTint,
+                                )
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Switch mode", tint = modeTint, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = amvModeMenuOpen, onDismissRequest = { amvModeMenuOpen = false }) {
+                            WorkspaceDensityMode.entries.forEach { mode ->
+                                val selected = mode == densityMode
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text("${mode.label} Mode", fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                            Text(mode.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    },
+                                    trailingIcon = if (selected) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        amvModeMenuOpen = false
+                                        onSetDensityMode(mode)
+                                    },
+                                    modifier = Modifier.testTag("amv_mode_menu_item_${mode.name}"),
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = { viewModel.undo() },
                         enabled = state.canUndo,
@@ -346,13 +403,15 @@ fun AmvStudioScreen(
             composition = composition,
             document = state.document,
             assets = assets,
-            playheadMs = state.playheadMs,
+            playheadMsFlow = viewModel.playheadMs,
             isPlaying = state.isPlaying,
             useProxyPreview = state.useProxyPreview,
             showSafeMargins = state.showSafeMargins,
+            densityMode = densityMode,
             onTogglePlay = { viewModel.setPlaying(!state.isPlaying) },
             onPlayStateChanged = viewModel::setPlaying,
             onSeekMs = viewModel::setPlayheadMs,
+            onPlaybackTickMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
             onToggleLoop = viewModel::toggleLoopPlayback,
             onToggleSideBySide = viewModel::toggleSideBySideCompare,
             onCompareSplitChange = viewModel::setCompareSplit,
@@ -477,14 +536,18 @@ fun AmvStudioScreen(
             document = state.document,
             assets = assets,
             filmstripsByUri = filmstripsByUri,
-            playheadMs = state.playheadMs,
+            playheadMsFlow = viewModel.playheadMs,
             selectedClipIds = state.selectedClipIds,
             selectedTrackId = state.selectedTrackId,
             zoom = state.timelineZoom,
             trackHeightTier = state.trackHeightTier,
             showWaveforms = state.showWaveforms,
             multiSelectMode = multiSelect,
+            densityMode = densityMode,
+            useProxyPreview = state.useProxyPreview,
+            showSafeMargins = state.showSafeMargins,
             onSeekMs = viewModel::setPlayheadMs,
+            onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
             onZoomChange = viewModel::setTimelineZoom,
             onCycleTrackHeight = cycleTrackHeight,
             onToggleWaveforms = viewModel::toggleWaveforms,
@@ -499,6 +562,9 @@ fun AmvStudioScreen(
             onTrimClip = viewModel::trimClipById,
             onToggleMultiSelect = { multiSelect = !multiSelect },
             onToggleSnap = viewModel::toggleSnap,
+            onToggleProxy = viewModel::toggleProxyPreview,
+            onToggleSafeMargins = viewModel::toggleSafeMargins,
+            onToggleSideBySide = viewModel::toggleSideBySideCompare,
             onZoomFit = viewModel::zoomToFitTimeline,
             onSplitAllTracks = viewModel::splitAllAtPlayhead,
             onJumpMarker = viewModel::jumpToMarker,
@@ -873,10 +939,11 @@ fun AmvStudioScreen(
     }
 
     if (showBeatHighlightSheet) {
+        val livePlayheadMs by viewModel.playheadMs.collectAsStateWithLifecycle()
         CapCutBeatHighlightSheet(
             document = state.document,
             assets = assets,
-            playheadMs = state.playheadMs,
+            playheadMs = livePlayheadMs,
             onSeekMs = viewModel::setPlayheadMs,
             onToggleBeatAtPlayhead = { viewModel.toggleBeatAtPlayhead() },
             onDetectBeats = viewModel::detectAudioBeats,

@@ -397,16 +397,22 @@ fun SettingsScreen(
                         )
                     }
                 }
-                Text("Studio Complexity Mode", style = MaterialTheme.typography.labelLarge)
+                Text("Editing Mode (Easy • Normal • Advanced)", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WorkspaceDensityMode.entries.forEach { dens ->
                         FilterChip(
                             selected = preferences.workspaceDensity == dens,
                             onClick = { onSetWorkspaceDensity(dens) },
                             label = { Text(dens.label) },
+                            modifier = Modifier.testTag("settings_density_${dens.name}"),
                         )
                     }
                 }
+                Text(
+                    preferences.workspaceDensity.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

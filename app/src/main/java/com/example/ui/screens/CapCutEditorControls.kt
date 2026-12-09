@@ -62,13 +62,18 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,6 +115,7 @@ import com.example.core.model.RenderDoctorReport
 import com.example.core.model.RenderDoctorSeverity
 import com.example.core.model.StudioWorkspace
 import com.example.core.model.TimelineProjectDocument
+import com.example.core.model.WorkspaceDensityMode
 import com.example.data.local.ExportJobEntity
 import com.example.ui.components.KairoMetricBadge
 import com.example.ui.theme.LocalKairoColors
@@ -139,6 +145,8 @@ fun CapCutTopEditorBar(
     resolutionLabel: String,
     aiUhdEnabled: Boolean,
     doctorReport: RenderDoctorReport,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     onCloseClick: () -> Unit,
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
@@ -149,12 +157,19 @@ fun CapCutTopEditorBar(
     val kairoColors = LocalKairoColors.current
     val issueCount = doctorReport.issues.size
     val hasCritical = doctorReport.issues.any { it.severity == RenderDoctorSeverity.CRITICAL }
+    var modeMenuOpen by remember { mutableStateOf(false) }
+
+    val modeTint = when (densityMode) {
+        WorkspaceDensityMode.BEGINNER -> Color(0xFF34D399)
+        WorkspaceDensityMode.STANDARD -> Color.White
+        WorkspaceDensityMode.EXPERT -> kairoColors.kairoCyan
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(kairoColors.editorBg)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,13 +184,15 @@ fun CapCutTopEditorBar(
                 onClick = onSearchClick,
                 modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_command_palette_button"),
             ) {
-                Icon(Icons.Rounded.Search, contentDescription = "Search tools", tint = Color.White, modifier = Modifier.size(21.dp))
+                Icon(Icons.Rounded.Search, contentDescription = "Search tools", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            IconButton(
-                onClick = onHistoryClick,
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_restore_points_button"),
-            ) {
-                Icon(Icons.Rounded.History, contentDescription = "History", tint = Color(0xFF9CA3AF), modifier = Modifier.size(19.dp))
+            if (densityMode != WorkspaceDensityMode.BEGINNER) {
+                IconButton(
+                    onClick = onHistoryClick,
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_restore_points_button"),
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = "History", tint = Color(0xFF9CA3AF), modifier = Modifier.size(19.dp))
+                }
             }
             if (issueCount > 0) {
                 IconButton(
@@ -194,9 +211,70 @@ fun CapCutTopEditorBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(end = 6.dp),
         ) {
+            Box {
+                Surface(
+                    onClick = { modeMenuOpen = true },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (densityMode == WorkspaceDensityMode.EXPERT) kairoColors.kairoCyan.copy(alpha = 0.16f) else kairoColors.editorPill,
+                    border = if (densityMode != WorkspaceDensityMode.STANDARD) BorderStroke(1.dp, modeTint.copy(alpha = 0.55f)) else null,
+                    modifier = Modifier.height(34.dp).testTag("studio_editing_mode_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = densityMode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = modeTint,
+                        )
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Switch editing mode",
+                            tint = modeTint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = modeMenuOpen,
+                    onDismissRequest = { modeMenuOpen = false },
+                ) {
+                    WorkspaceDensityMode.entries.forEach { mode ->
+                        val selected = mode == densityMode
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "${mode.label} Mode",
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) kairoColors.kairoCyan else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = mode.description,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            trailingIcon = if (selected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                modeMenuOpen = false
+                                onSetDensityMode(mode)
+                            },
+                            modifier = Modifier.testTag("mode_menu_item_${mode.name}"),
+                        )
+                    }
+                }
+            }
+
             Surface(
                 onClick = onResolutionPillClick,
                 shape = RoundedCornerShape(8.dp),
@@ -204,13 +282,13 @@ fun CapCutTopEditorBar(
                 modifier = Modifier.height(34.dp).testTag("studio_resolution_pill"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         text = if (aiUhdEnabled) "AI UHD" else resolutionLabel,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
@@ -218,7 +296,7 @@ fun CapCutTopEditorBar(
                         Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
@@ -230,7 +308,7 @@ fun CapCutTopEditorBar(
                 modifier = Modifier.height(34.dp).testTag("studio_export_cta_button"),
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 14.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -250,9 +328,12 @@ fun CapCutContextBottomToolbar(
     activeCategory: CapCutToolCategory,
     hasSelection: Boolean,
     effectsBypassed: Boolean,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     onCategoryChange: (CapCutToolCategory) -> Unit,
     onOpenWorkspace: (StudioWorkspace) -> Unit,
     onSplit: () -> Unit,
+    onBladeAll: () -> Unit = {},
+    onCloseGaps: () -> Unit = {},
     onDelete: () -> Unit,
     onDuplicate: () -> Unit,
     onFreezeFrame: () -> Unit,
@@ -279,66 +360,119 @@ fun CapCutContextBottomToolbar(
 ) {
     val kairoColors = LocalKairoColors.current
 
-    val rootActions = remember(hasSelection) {
-        listOf(
-            CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
-            CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
-            CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
-            CapCutRailAction("effects", "Effects", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
-            CapCutRailAction("overlay", "Overlay", Icons.Outlined.Layers) { onImportVisual() },
-            CapCutRailAction("captions", "Captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
-            CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural) { onOpenRetouchEnhance() },
-            CapCutRailAction("filters", "Filters", Icons.Outlined.FilterTiltShift) { onOpenWorkspace(StudioWorkspace.COLOUR) },
-            CapCutRailAction("adjust", "Adjust", Icons.Outlined.Tune) { onOpenWorkspace(StudioWorkspace.COLOUR) },
-            CapCutRailAction("canvas", "Canvas", Icons.Outlined.AspectRatio) { onOpenCanvasRatio() },
-            CapCutRailAction("cover", "Cover", Icons.Rounded.Style) { onOpenCoverMaker() },
-            CapCutRailAction("amv", "AMV Beat", Icons.Rounded.Bolt) { onCategoryChange(CapCutToolCategory.AMV) },
-        )
+    val rootActions = remember(hasSelection, densityMode) {
+        when (densityMode) {
+            WorkspaceDensityMode.BEGINNER -> listOf(
+                CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+                CapCutRailAction("audio", "Music", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
+                CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
+                CapCutRailAction("captions", "Captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
+                CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural) { onOpenRetouchEnhance() },
+                CapCutRailAction("filters", "Filters", Icons.Outlined.FilterTiltShift) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+                CapCutRailAction("canvas", "Canvas", Icons.Outlined.AspectRatio) { onOpenCanvasRatio() },
+                CapCutRailAction("cover", "Cover", Icons.Rounded.Style) { onOpenCoverMaker() },
+            )
+            WorkspaceDensityMode.STANDARD -> listOf(
+                CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+                CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
+                CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
+                CapCutRailAction("effects", "Effects", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
+                CapCutRailAction("overlay", "Overlay", Icons.Outlined.Layers) { onImportVisual() },
+                CapCutRailAction("captions", "Captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
+                CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural) { onOpenRetouchEnhance() },
+                CapCutRailAction("filters", "Filters", Icons.Outlined.FilterTiltShift) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+                CapCutRailAction("adjust", "Adjust", Icons.Outlined.Tune) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+                CapCutRailAction("canvas", "Canvas", Icons.Outlined.AspectRatio) { onOpenCanvasRatio() },
+                CapCutRailAction("cover", "Cover", Icons.Rounded.Style) { onOpenCoverMaker() },
+                CapCutRailAction("amv", "AMV Beat", Icons.Rounded.Bolt) { onCategoryChange(CapCutToolCategory.AMV) },
+            )
+            WorkspaceDensityMode.EXPERT -> listOf(
+                CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+                CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
+                CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
+                CapCutRailAction("effects", "FX Stack", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
+                CapCutRailAction("motion", "Curves", Icons.Rounded.Timeline, highlighted = true) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                CapCutRailAction("overlay", "PiP / Mask", Icons.Outlined.Layers) { onOpenWorkspace(StudioWorkspace.COMPOSITION) },
+                CapCutRailAction("captions", "Captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
+                CapCutRailAction("adjust", "Colour LUT", Icons.Outlined.Tune) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+                CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural) { onOpenRetouchEnhance() },
+                CapCutRailAction("canvas", "Canvas", Icons.Outlined.AspectRatio) { onOpenCanvasRatio() },
+                CapCutRailAction("cover", "Cover", Icons.Rounded.Style) { onOpenCoverMaker() },
+                CapCutRailAction("amv", "AMV Beat", Icons.Rounded.Bolt) { onCategoryChange(CapCutToolCategory.AMV) },
+            )
+        }
     }
 
-    val subActions = remember(activeCategory, hasSelection, effectsBypassed) {
+    val subActions = remember(activeCategory, hasSelection, effectsBypassed, densityMode) {
         when (activeCategory) {
-            CapCutToolCategory.EDIT -> listOf(
-                CapCutRailAction("split", "Split", Icons.Rounded.CallSplit, enabled = hasSelection) { onSplit() },
-                CapCutRailAction("speed", "Speed", Icons.Rounded.Speed, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
-                CapCutRailAction("anim", "Animation", Icons.Rounded.Animation, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
-                CapCutRailAction("delete", "Delete", Icons.Rounded.DeleteOutline, enabled = hasSelection) { onDelete() },
-                CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural, enabled = hasSelection) { onOpenRetouchEnhance() },
-                CapCutRailAction("cutout", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() },
-                CapCutRailAction("mask", "Mask", Icons.Rounded.Layers, enabled = hasSelection) { onOpenMaskCutout() },
-                CapCutRailAction("volume", "Volume", Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasSelection) { onOpenVoiceFx() },
-                CapCutRailAction("extract", "Extract audio", Icons.Rounded.LinkOff, enabled = hasSelection) { onDetachAudio() },
-                CapCutRailAction("reverse", "Reverse", Icons.Rounded.Replay, enabled = hasSelection) { onToggleReverse() },
-                CapCutRailAction("freeze", "Freeze", Icons.Rounded.AcUnit, enabled = hasSelection) { onFreezeFrame() },
-                CapCutRailAction("replace", "Replace", Icons.Rounded.SwapHoriz, enabled = hasSelection) { onReplaceMedia() },
-                CapCutRailAction("dup", "Duplicate", Icons.Rounded.ContentCopy, enabled = hasSelection) { onDuplicate() },
-                CapCutRailAction("transform", "Transform", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.COMPOSITION) },
-                CapCutRailAction("all_edit", "Inspector", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.EDIT) },
-            )
+            CapCutToolCategory.EDIT -> when (densityMode) {
+                WorkspaceDensityMode.BEGINNER -> listOf(
+                    CapCutRailAction("split", "Split", Icons.Rounded.CallSplit, enabled = hasSelection) { onSplit() },
+                    CapCutRailAction("speed", "Speed", Icons.Rounded.Speed, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                    CapCutRailAction("delete", "Delete", Icons.Rounded.DeleteOutline, enabled = hasSelection) { onDelete() },
+                    CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural, enabled = hasSelection) { onOpenRetouchEnhance() },
+                    CapCutRailAction("volume", "Volume", Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasSelection) { onOpenVoiceFx() },
+                    CapCutRailAction("replace", "Replace", Icons.Rounded.SwapHoriz, enabled = hasSelection) { onReplaceMedia() },
+                    CapCutRailAction("dup", "Duplicate", Icons.Rounded.ContentCopy, enabled = hasSelection) { onDuplicate() },
+                )
+                WorkspaceDensityMode.STANDARD -> listOf(
+                    CapCutRailAction("split", "Split", Icons.Rounded.CallSplit, enabled = hasSelection) { onSplit() },
+                    CapCutRailAction("speed", "Speed", Icons.Rounded.Speed, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                    CapCutRailAction("anim", "Animation", Icons.Rounded.Animation, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                    CapCutRailAction("delete", "Delete", Icons.Rounded.DeleteOutline, enabled = hasSelection) { onDelete() },
+                    CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural, enabled = hasSelection) { onOpenRetouchEnhance() },
+                    CapCutRailAction("cutout", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() },
+                    CapCutRailAction("mask", "Mask", Icons.Rounded.Layers, enabled = hasSelection) { onOpenMaskCutout() },
+                    CapCutRailAction("volume", "Volume", Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasSelection) { onOpenVoiceFx() },
+                    CapCutRailAction("extract", "Extract audio", Icons.Rounded.LinkOff, enabled = hasSelection) { onDetachAudio() },
+                    CapCutRailAction("reverse", "Reverse", Icons.Rounded.Replay, enabled = hasSelection) { onToggleReverse() },
+                    CapCutRailAction("freeze", "Freeze", Icons.Rounded.AcUnit, enabled = hasSelection) { onFreezeFrame() },
+                    CapCutRailAction("replace", "Replace", Icons.Rounded.SwapHoriz, enabled = hasSelection) { onReplaceMedia() },
+                    CapCutRailAction("dup", "Duplicate", Icons.Rounded.ContentCopy, enabled = hasSelection) { onDuplicate() },
+                    CapCutRailAction("transform", "Transform", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.COMPOSITION) },
+                    CapCutRailAction("all_edit", "Inspector", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.EDIT) },
+                )
+                WorkspaceDensityMode.EXPERT -> listOf(
+                    CapCutRailAction("split", "Split", Icons.Rounded.CallSplit, enabled = hasSelection) { onSplit() },
+                    CapCutRailAction("blade_all", "Blade All", Icons.Rounded.ContentCut, highlighted = true) { onBladeAll() },
+                    CapCutRailAction("close_gaps", "Close Gaps", Icons.Rounded.CompareArrows) { onCloseGaps() },
+                    CapCutRailAction("speed", "Velocity", Icons.Rounded.Speed, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                    CapCutRailAction("keyframes", "Keyframes", Icons.Rounded.Timeline, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                    CapCutRailAction("mask", "Shape Mask", Icons.Rounded.Layers, enabled = hasSelection) { onOpenMaskCutout() },
+                    CapCutRailAction("delete", "Delete", Icons.Rounded.DeleteOutline, enabled = hasSelection) { onDelete() },
+                    CapCutRailAction("extract", "Extract audio", Icons.Rounded.LinkOff, enabled = hasSelection) { onDetachAudio() },
+                    CapCutRailAction("reverse", "Reverse", Icons.Rounded.Replay, enabled = hasSelection) { onToggleReverse() },
+                    CapCutRailAction("freeze", "Freeze", Icons.Rounded.AcUnit, enabled = hasSelection) { onFreezeFrame() },
+                    CapCutRailAction("replace", "Replace", Icons.Rounded.SwapHoriz, enabled = hasSelection) { onReplaceMedia() },
+                    CapCutRailAction("dup", "Duplicate", Icons.Rounded.ContentCopy, enabled = hasSelection) { onDuplicate() },
+                    CapCutRailAction("transform", "Transform", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.COMPOSITION) },
+                    CapCutRailAction("all_edit", "Inspector", Icons.Rounded.Tune, highlighted = true) { onOpenWorkspace(StudioWorkspace.EDIT) },
+                )
+            }
 
-            CapCutToolCategory.AUDIO -> listOf(
+            CapCutToolCategory.AUDIO -> listOfNotNull(
                 CapCutRailAction("sounds", "Sounds", Icons.Rounded.MusicNote) { onImportAudio() },
                 CapCutRailAction("beats_highlight", "Beats", Icons.Rounded.Bolt, highlighted = true) { onOpenBeatHighlight() },
                 CapCutRailAction("voice_fx", "Voice FX", Icons.Rounded.RecordVoiceOver) { onOpenVoiceFx() },
-                CapCutRailAction("record", "Record", Icons.Rounded.Mic) { onOpenTeleprompter() },
-                CapCutRailAction("sfx", "Sound FX", Icons.Rounded.GraphicEq) { onOpenSfxSynth() },
-                CapCutRailAction("eq", "EQ & Mix", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.AUDIO) },
+                if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("record", "Record", Icons.Rounded.Mic) { onOpenTeleprompter() } else null,
+                if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("sfx", "Sound FX", Icons.Rounded.GraphicEq) { onOpenSfxSynth() } else null,
+                if (densityMode == WorkspaceDensityMode.EXPERT) CapCutRailAction("eq", "5-Band EQ", Icons.Rounded.Tune, highlighted = true) { onOpenWorkspace(StudioWorkspace.AUDIO) } else CapCutRailAction("eq", "Volume", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.AUDIO) },
             )
 
-            CapCutToolCategory.TEXT -> listOf(
+            CapCutToolCategory.TEXT -> listOfNotNull(
                 CapCutRailAction("add_text", "Add text", Icons.Outlined.Title) { onAddTextClick() },
                 CapCutRailAction("captions", "Auto captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
-                CapCutRailAction("teleprompter", "Teleprompter", Icons.Rounded.Mic) { onOpenTeleprompter() },
+                if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("teleprompter", "Teleprompter", Icons.Rounded.Mic) { onOpenTeleprompter() } else null,
                 CapCutRailAction("text_fx", "Text style", Icons.Rounded.Palette) { onOpenWorkspace(StudioWorkspace.EDIT) },
             )
 
-            CapCutToolCategory.EFFECTS -> listOf(
+            CapCutToolCategory.EFFECTS -> listOfNotNull(
                 CapCutRailAction("video_fx", "Video effects", Icons.Outlined.AutoAwesome) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
                 CapCutRailAction("retouch_fx", "Retouch", Icons.Rounded.AutoFixHigh) { onOpenRetouchEnhance() },
-                CapCutRailAction("adj_layer", "Adj layer", Icons.Rounded.Layers) { onAddAdjustmentLayer() },
+                if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("adj_layer", "Adj layer", Icons.Rounded.Layers) { onAddAdjustmentLayer() } else null,
                 CapCutRailAction("trans", "Transitions", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
-                CapCutRailAction("cutout_fx", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() },
-                CapCutRailAction("bypass", if (effectsBypassed) "Enable FX" else "Bypass FX", Icons.Rounded.Tune, highlighted = effectsBypassed) { onToggleEffectsBypass() },
+                if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("cutout_fx", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() } else null,
+                if (densityMode == WorkspaceDensityMode.EXPERT) CapCutRailAction("bypass", if (effectsBypassed) "Enable FX" else "Bypass FX", Icons.Rounded.Tune, highlighted = effectsBypassed) { onToggleEffectsBypass() } else null,
             )
 
             CapCutToolCategory.AMV -> listOf(

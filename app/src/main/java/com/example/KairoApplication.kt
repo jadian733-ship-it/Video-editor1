@@ -2,6 +2,10 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.auth.KairoAuthManager
 import com.example.core.diagnostics.DeviceDiagnosticsEngine
 import com.example.data.local.KairoDatabase
@@ -17,6 +21,7 @@ import com.example.updates.GitHubReleasesUpdater
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.io.File
 
 class KairoAppContainer(application: Application) {
     val appContext: Context = application.applicationContext
@@ -42,12 +47,31 @@ class KairoAppContainer(application: Application) {
     }
 }
 
-class KairoApplication : Application() {
+class KairoApplication : Application(), ImageLoaderFactory {
     lateinit var container: KairoAppContainer
         private set
 
     override fun onCreate() {
         super.onCreate()
         container = KairoAppContainer(this)
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, "kairo_image_cache"))
+                    .maxSizeBytes(128L * 1024L * 1024L)
+                    .build()
+            }
+            .allowRgb565(true)
+            .crossfade(false)
+            .respectCacheHeaders(false)
+            .build()
     }
 }

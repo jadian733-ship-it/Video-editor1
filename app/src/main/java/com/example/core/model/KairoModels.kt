@@ -17,10 +17,13 @@ enum class AspectRatioPreset(
 }
 
 @Serializable
-enum class WorkspaceDensityMode(val label: String) {
-    BEGINNER("Beginner"),
-    STANDARD("Standard"),
-    EXPERT("Expert"),
+enum class WorkspaceDensityMode(
+    val label: String,
+    val description: String,
+) {
+    BEGINNER("Easy", "1-tap CapCut essentials & guided presets"),
+    STANDARD("Normal", "Full CapCut editing rails & multi-track timeline"),
+    EXPERT("Advanced", "Pro NLE quick dock, Bezier curves, 5-band EQ & layers"),
 }
 
 @Serializable

@@ -118,6 +118,7 @@ import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
 import com.example.core.model.AspectRatioPreset
 import com.example.core.model.EffectType
 import com.example.core.model.StudioWorkspace
+import com.example.core.model.WorkspaceDensityMode
 import com.example.data.local.ExportJobEntity
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.ProjectEntity
@@ -160,6 +161,8 @@ fun CapCutHomeScreen(
     exportJobs: List<ExportJobEntity>,
     whatsNewLatest: WhatsNewEntry?,
     lastViewedReleaseTag: String,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     onCreateProject: (title: String, ratio: AspectRatioPreset, fps: Int, isAmv: Boolean, workspace: StudioWorkspace) -> Unit,
     onCreateProjectWithMedia: (title: String, uris: List<Uri>, ratio: AspectRatioPreset, fps: Int, isAmv: Boolean, workspace: StudioWorkspace) -> Unit,
     onCreateProjectFromSelection: (title: String, result: KairoPickerResult, ratio: AspectRatioPreset, fps: Int, isAmv: Boolean, workspace: StudioWorkspace) -> Unit = { title, res, ratio, fps, isAmv, ws ->
@@ -601,9 +604,71 @@ fun CapCutHomeScreen(
             }
         }
 
+        // 2b. Compact Segmented Editing Mode Switcher (Easy | Normal | Advanced)
+        item {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Editing Mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = densityMode.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WorkspaceDensityMode.entries.forEach { mode ->
+                        val selected = mode == densityMode
+                        Surface(
+                            onClick = { onSetDensityMode(mode) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .testTag("home_mode_chip_${mode.name}"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 3. Horizontal Recent Projects Strip (1-1 CapCut Square Thumbnails + Quick Blank Cut)
         item {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             val recentList = remember(projects) { projects.sortedByDescending { it.updatedAt }.take(10) }
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -633,7 +698,8 @@ fun CapCutHomeScreen(
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(dataModel)
-                                    .crossfade(true)
+                                    .size(180, 180)
+                                    .crossfade(false)
                                     .build(),
                                 contentDescription = proj.title,
                                 contentScale = ContentScale.Crop,
@@ -968,8 +1034,18 @@ fun CapCutHomeScreen(
             onDismissRequest = { showWorkstationInfoSheet = false },
             title = { Text("KAIRO Studio Workstation") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("All 50 OpenGL ES shaders, Beat Highlight & Auto-Match, Voice Isolation & FX, Auto Captions + TTS, Retouch & Chroma Key, 11 cinema LUTs, and 4K60 HEVC exports are completely free and unlocked.")
+                    Text("Editing Mode: ${densityMode.label} — ${densityMode.description}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WorkspaceDensityMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = mode == densityMode,
+                                onClick = { onSetDensityMode(mode) },
+                                label = { Text(mode.label) },
+                            )
+                        }
+                    }
                     if (whatsNewLatest != null && whatsNewLatest.versionTag != lastViewedReleaseTag) {
                         Text("Latest build: ${whatsNewLatest.versionTag} — ${whatsNewLatest.headline}", color = MaterialTheme.colorScheme.secondary)
                     }

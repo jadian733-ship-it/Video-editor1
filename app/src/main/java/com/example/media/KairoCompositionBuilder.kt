@@ -71,10 +71,14 @@ class KairoCompositionBuilder(private val context: Context) {
 
         val primaryEditedItems = mutableListOf<EditedMediaItem>()
 
+        val uriReadableCache = HashMap<String, Boolean>()
+        fun isReadableCached(uriStr: String): Boolean =
+            uriReadableCache.getOrPut(uriStr) { isUriReadable(uriStr) }
+
         visualClips.filter { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE }.forEach { clip ->
             val rawUri = clip.mediaUri ?: return@forEach
             val resolvedUri = if (useProxyUris) assetByUri[rawUri]?.proxyUriString ?: rawUri else rawUri
-            if (!isUriReadable(resolvedUri)) return@forEach
+            if (!isReadableCached(resolvedUri)) return@forEach
 
             val activeTexts = textClips.filter {
                 it.startTimeMs < clip.startTimeMs + clip.durationMs &&
@@ -176,7 +180,7 @@ class KairoCompositionBuilder(private val context: Context) {
         if (audioClips.isNotEmpty()) {
             val audioEditedItems = audioClips.mapNotNull { clip ->
                 val uriStr = clip.mediaUri ?: return@mapNotNull null
-                if (!isUriReadable(uriStr)) return@mapNotNull null
+                if (!isReadableCached(uriStr)) return@mapNotNull null
                 val item = MediaItem.Builder()
                     .setUri(uriStr)
                     .setClippingConfiguration(

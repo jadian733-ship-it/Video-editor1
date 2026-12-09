@@ -118,6 +118,7 @@ fun StudioScreen(
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
     densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     isExpandedWidth: Boolean,
     onRelinkAsset: (assetId: String, uri: Uri) -> Unit,
     onCancelExport: (String) -> Unit,
@@ -401,11 +402,11 @@ fun StudioScreen(
                         true
                     }
                     keyEvent.key == Key.DirectionLeft -> {
-                        viewModel.setPlayheadMs((state.playheadMs - frameMs).coerceAtLeast(0L))
+                        viewModel.setPlayheadMs((viewModel.playheadMs.value - frameMs).coerceAtLeast(0L))
                         true
                     }
                     keyEvent.key == Key.DirectionRight -> {
-                        viewModel.setPlayheadMs((state.playheadMs + frameMs).coerceAtMost(state.document.totalDurationMs))
+                        viewModel.setPlayheadMs((viewModel.playheadMs.value + frameMs).coerceAtMost(state.document.totalDurationMs))
                         true
                     }
                     keyEvent.key == Key.S && !keyEvent.isCtrlPressed -> {
@@ -428,11 +429,13 @@ fun StudioScreen(
                 }
             },
     ) {
-        // 1-to-1 CapCut Obsidian Top Editor Bar: X, Search, History, Doctor, 1080p/AI UHD v, Cyan Export
+        // 1-to-1 CapCut Obsidian Top Editor Bar: X, Search, History, Doctor, Mode Pill, 1080p/AI UHD v, Cyan Export
         CapCutTopEditorBar(
             resolutionLabel = state.exportSettings.resolution.label,
             aiUhdEnabled = aiUhdEnabled,
             doctorReport = doctorReport,
+            densityMode = densityMode,
+            onSetDensityMode = onSetDensityMode,
             onCloseClick = onNavigateBack,
             onSearchClick = onOpenCommandPalette,
             onHistoryClick = { showRestoreDialog = true },
@@ -556,13 +559,15 @@ fun StudioScreen(
                         composition = composition,
                         document = state.document,
                         assets = assets,
-                        playheadMs = state.playheadMs,
+                        playheadMsFlow = viewModel.playheadMs,
                         isPlaying = state.isPlaying,
                         useProxyPreview = state.useProxyPreview,
                         showSafeMargins = state.showSafeMargins,
+                        densityMode = densityMode,
                         onTogglePlay = { viewModel.setPlaying(!state.isPlaying) },
                         onPlayStateChanged = viewModel::setPlaying,
                         onSeekMs = viewModel::setPlayheadMs,
+                        onPlaybackTickMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
                         onToggleLoop = viewModel::toggleLoopPlayback,
                         onToggleSideBySide = viewModel::toggleSideBySideCompare,
                         onCompareSplitChange = viewModel::setCompareSplit,
@@ -584,14 +589,18 @@ fun StudioScreen(
                         document = state.document,
                         assets = assets,
                         filmstripsByUri = filmstripsByUri,
-                        playheadMs = state.playheadMs,
+                        playheadMsFlow = viewModel.playheadMs,
                         selectedClipIds = state.selectedClipIds,
                         selectedTrackId = state.selectedTrackId,
                         zoom = state.timelineZoom,
                         trackHeightTier = state.trackHeightTier,
                         showWaveforms = state.showWaveforms,
                         multiSelectMode = multiSelectMode,
+                        densityMode = densityMode,
+                        useProxyPreview = state.useProxyPreview,
+                        showSafeMargins = state.showSafeMargins,
                         onSeekMs = viewModel::setPlayheadMs,
+                        onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
                         onZoomChange = viewModel::setTimelineZoom,
                         onCycleTrackHeight = cycleTrackHeight,
                         onToggleWaveforms = viewModel::toggleWaveforms,
@@ -606,6 +615,9 @@ fun StudioScreen(
                         onTrimClip = viewModel::trimClipById,
                         onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
                         onToggleSnap = viewModel::toggleSnap,
+                        onToggleProxy = viewModel::toggleProxyPreview,
+                        onToggleSafeMargins = viewModel::toggleSafeMargins,
+                        onToggleSideBySide = viewModel::toggleSideBySideCompare,
                         onZoomFit = viewModel::zoomToFitTimeline,
                         onSplitAllTracks = viewModel::splitAllAtPlayhead,
                         onJumpMarker = viewModel::jumpToMarker,
@@ -685,13 +697,15 @@ fun StudioScreen(
                 composition = composition,
                 document = state.document,
                 assets = assets,
-                playheadMs = state.playheadMs,
+                playheadMsFlow = viewModel.playheadMs,
                 isPlaying = state.isPlaying,
                 useProxyPreview = state.useProxyPreview,
                 showSafeMargins = state.showSafeMargins,
+                densityMode = densityMode,
                 onTogglePlay = { viewModel.setPlaying(!state.isPlaying) },
                 onPlayStateChanged = viewModel::setPlaying,
                 onSeekMs = viewModel::setPlayheadMs,
+                onPlaybackTickMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
                 onToggleLoop = viewModel::toggleLoopPlayback,
                 onToggleSideBySide = viewModel::toggleSideBySideCompare,
                 onCompareSplitChange = viewModel::setCompareSplit,
@@ -714,14 +728,18 @@ fun StudioScreen(
                     document = state.document,
                     assets = assets,
                     filmstripsByUri = filmstripsByUri,
-                    playheadMs = state.playheadMs,
+                    playheadMsFlow = viewModel.playheadMs,
                     selectedClipIds = state.selectedClipIds,
                     selectedTrackId = state.selectedTrackId,
                     zoom = state.timelineZoom,
                     trackHeightTier = state.trackHeightTier,
                     showWaveforms = state.showWaveforms,
                     multiSelectMode = multiSelectMode,
+                    densityMode = densityMode,
+                    useProxyPreview = state.useProxyPreview,
+                    showSafeMargins = state.showSafeMargins,
                     onSeekMs = viewModel::setPlayheadMs,
+                    onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
                     onZoomChange = viewModel::setTimelineZoom,
                     onCycleTrackHeight = cycleTrackHeight,
                     onToggleWaveforms = viewModel::toggleWaveforms,
@@ -736,6 +754,9 @@ fun StudioScreen(
                     onTrimClip = viewModel::trimClipById,
                     onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
                     onToggleSnap = viewModel::toggleSnap,
+                    onToggleProxy = viewModel::toggleProxyPreview,
+                    onToggleSafeMargins = viewModel::toggleSafeMargins,
+                    onToggleSideBySide = viewModel::toggleSideBySideCompare,
                     onZoomFit = viewModel::zoomToFitTimeline,
                     onSplitAllTracks = viewModel::splitAllAtPlayhead,
                     onJumpMarker = viewModel::jumpToMarker,
@@ -761,13 +782,38 @@ fun StudioScreen(
                 Spacer(modifier = Modifier.weight(1f))
             }
 
+            if (densityMode == WorkspaceDensityMode.EXPERT && !isFullscreenPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(kairoColors.editorSurface)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    StudioQuickActionBar(
+                        hasSelection = state.primarySelectedClip != null,
+                        onImportMedia = launchVisualImport,
+                        onSplit = viewModel::splitSelectedAtPlayhead,
+                        onDuplicate = viewModel::duplicateSelected,
+                        onDelete = { viewModel.deleteSelected() },
+                        onAddAdjustmentLayer = {
+                            viewModel.addAdjustmentLayerClip()
+                            openWorkspaceInspector(StudioWorkspace.EFFECTS)
+                        },
+                        onOpenInspector = { showInspectorSheet = true },
+                    )
+                }
+            }
+
             CapCutContextBottomToolbar(
                 activeCategory = activeToolCategory,
                 hasSelection = state.primarySelectedClip != null,
                 effectsBypassed = state.primarySelectedClip?.effectsBypassed == true,
+                densityMode = densityMode,
                 onCategoryChange = { activeToolCategory = it },
                 onOpenWorkspace = openWorkspaceInspector,
                 onSplit = viewModel::splitSelectedAtPlayhead,
+                onBladeAll = viewModel::splitAllAtPlayhead,
+                onCloseGaps = viewModel::closeTimelineGaps,
                 onDelete = { viewModel.deleteSelected() },
                 onDuplicate = viewModel::duplicateSelected,
                 onFreezeFrame = viewModel::insertFreezeFrameSelected,
@@ -1371,10 +1417,11 @@ fun StudioScreen(
     }
 
     if (showBeatHighlightSheet) {
+        val livePlayheadMs by viewModel.playheadMs.collectAsStateWithLifecycle()
         CapCutBeatHighlightSheet(
             document = state.document,
             assets = assets,
-            playheadMs = state.playheadMs,
+            playheadMs = livePlayheadMs,
             onSeekMs = viewModel::setPlayheadMs,
             onToggleBeatAtPlayhead = { viewModel.toggleBeatAtPlayhead() },
             onDetectBeats = viewModel::detectAudioBeats,

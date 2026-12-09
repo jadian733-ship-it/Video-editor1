@@ -11,6 +11,7 @@ import com.example.core.model.KeyframeProperty
 import com.example.core.model.SpeedRampPoint
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
+import com.example.core.model.WorkspaceDensityMode
 import com.example.core.timeline.TimelineEngine
 import com.example.data.local.AuditLogDao
 import com.example.data.local.AuditLogEntity
@@ -407,5 +408,13 @@ class KairoCoreTests {
         assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.any { it.speedMultiplier >= 2.8f })
         doc = TimelineEngine.applySpeedRampPreset(doc, v1ClipsAfterCut.first().id, "Flash In")
         assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.any { it.speedMultiplier >= 3.0f })
+    }
+
+    @Test
+    fun `editing modes expose Easy Normal and Advanced presets cleanly`() {
+        assertEquals("Easy", WorkspaceDensityMode.BEGINNER.label)
+        assertEquals("Normal", WorkspaceDensityMode.STANDARD.label)
+        assertEquals("Advanced", WorkspaceDensityMode.EXPERT.label)
+        assertTrue(WorkspaceDensityMode.entries.all { it.description.isNotBlank() })
     }
 }

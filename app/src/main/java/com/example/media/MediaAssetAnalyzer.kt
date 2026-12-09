@@ -66,7 +66,7 @@ class MediaAssetAnalyzer(
         }
 
         val (displayName, fileSize) = queryDisplayMeta(uri)
-        val sha256 = computeUriSha256(uri)
+        val sha256 = computeUriSha256(uri, displayName, fileSize)
         val existingDuplicates = if (sha256.isNotBlank()) assetDao.findDuplicates(sha256) else emptyList()
 
         var durationMs = if (resolvedType == TrackType.IMAGE) 4_000L else 5_000L
@@ -276,7 +276,7 @@ class MediaAssetAnalyzer(
                 var sampleReads = 0
                 val safeDurationUs = (durationMs * 1000L).coerceAtLeast(1_000_000L)
 
-                while (!sawOutputEos && sampleReads < 220) {
+                while (!sawOutputEos && sampleReads < 140) {
                     if (!sawInputEos) {
                         val inIdx = codec.dequeueInputBuffer(5_000L)
                         if (inIdx >= 0) {
@@ -402,12 +402,13 @@ class MediaAssetAnalyzer(
         return name to size
     }
 
-    private fun computeUriSha256(uri: Uri): String = runCatching {
+    private fun computeUriSha256(uri: Uri, displayName: String = "", fileSize: Long = 0L): String = runCatching {
         val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("$displayName:$fileSize:".toByteArray())
         val buffer = ByteArray(16 * 1024)
         var bytesHashed = 0L
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            while (bytesHashed < 2L * 1024L * 1024L) { // Fast fingerprint on leading 2MB + total size
+            while (bytesHashed < 64L * 1024L) { // Fast 64KB leading fingerprint + size/name
                 val read = stream.read(buffer)
                 if (read <= 0) break
                 digest.update(buffer, 0, read)

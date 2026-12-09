@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -85,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
@@ -97,10 +99,13 @@ import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TimelineTrack
 import com.example.core.model.TrackHeightTier
 import com.example.core.model.TrackType
+import com.example.core.model.WorkspaceDensityMode
 import com.example.data.local.MediaAssetEntity
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalKairoColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.Locale
@@ -120,13 +125,15 @@ fun StudioViewport(
     composition: Composition?,
     document: TimelineProjectDocument,
     assets: List<MediaAssetEntity>,
-    playheadMs: Long,
+    playheadMsFlow: StateFlow<Long>,
     isPlaying: Boolean,
     useProxyPreview: Boolean,
     showSafeMargins: Boolean,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     onTogglePlay: () -> Unit,
     onPlayStateChanged: (Boolean) -> Unit,
     onSeekMs: (Long) -> Unit,
+    onPlaybackTickMs: (Long) -> Unit = onSeekMs,
     onToggleLoop: () -> Unit,
     onToggleSideBySide: () -> Unit,
     onCompareSplitChange: (Float) -> Unit,
@@ -165,7 +172,7 @@ fun StudioViewport(
                 compPlayer.stop()
                 compPlayer.setComposition(composition)
                 compPlayer.prepare()
-                compPlayer.seekTo(playheadMs.coerceAtLeast(0L))
+                compPlayer.seekTo(playheadMsFlow.value.coerceAtLeast(0L))
                 if (isPlaying) compPlayer.play()
             }.onFailure { err ->
                 playerError = err.localizedMessage ?: "Preview codec fallback active"
@@ -185,7 +192,7 @@ fun StudioViewport(
     LaunchedEffect(compPlayer, isPlaying, document.totalDurationMs, document.loopEnabled, document.loopStartMs, document.loopEndMs) {
         val player = compPlayer ?: return@LaunchedEffect
         while (isPlaying) {
-            val pos = runCatching { player.currentPosition }.getOrDefault(playheadMs)
+            val pos = runCatching { player.currentPosition }.getOrDefault(playheadMsFlow.value)
             val loopStart = document.loopStartMs.coerceIn(0L, document.totalDurationMs)
             val loopEnd = if (document.loopEndMs > loopStart + 250L) {
                 document.loopEndMs.coerceAtMost(document.totalDurationMs)
@@ -198,31 +205,35 @@ fun StudioViewport(
                     player.seekTo(loopStart)
                     if (!player.isPlaying) player.play()
                 }
-                onSeekMs(loopStart)
+                onPlaybackTickMs(loopStart)
             } else {
-                onSeekMs(pos.coerceIn(0L, document.totalDurationMs))
+                onPlaybackTickMs(pos.coerceIn(0L, document.totalDurationMs))
                 if (player.playbackState == Player.STATE_ENDED) {
                     onPlayStateChanged(false)
                     break
                 }
             }
-            delay(48L)
+            delay(33L)
         }
     }
 
-    LaunchedEffect(compPlayer, playheadMs, isPlaying) {
+    // Debounced scrub-seek when paused so dragging the time ruler is silky-smooth without flooding Media3
+    LaunchedEffect(compPlayer, isPlaying, composition) {
         if (!isPlaying && compPlayer != null && composition != null) {
-            runCatching { compPlayer.seekTo(playheadMs.coerceAtLeast(0L)) }
+            var lastSeeked = -1L
+            playheadMsFlow.collectLatest { targetMs ->
+                val clamped = targetMs.coerceAtLeast(0L)
+                if (clamped != lastSeeked) {
+                    if (lastSeeked >= 0L) delay(16L)
+                    lastSeeked = clamped
+                    runCatching { compPlayer.seekTo(clamped) }
+                }
+            }
         }
     }
 
     val aspect = (document.aspectRatio.widthRatio.toFloat() / document.aspectRatio.heightRatio.toFloat())
         .coerceIn(0.45f, 2.4f)
-    val activeTextAtPlayhead = remember(document.clips, playheadMs) {
-        document.clips.firstOrNull {
-            it.mediaType == TrackType.TEXT && playheadMs in it.startTimeMs..(it.startTimeMs + it.durationMs)
-        }
-    }
 
     Column(
         modifier = modifier
@@ -325,36 +336,26 @@ fun StudioViewport(
                         .testTag("viewport_import_media_button"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (activeTextAtPlayhead != null) {
-                        Text(
-                            text = activeTextAtPlayhead.textConfig?.text ?: activeTextAtPlayhead.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
-                    } else {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(kairoColors.editorPill),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = kairoColors.kairoCyan)
-                            }
-                            Text(
-                                text = playerError ?: "Tap to add clips",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF9CA3AF),
-                            )
-                        }
-                    }
+                    IsolatedViewportTextFallback(
+                        playheadMsFlow = playheadMsFlow,
+                        clips = document.clips,
+                        fallbackLabel = playerError ?: "Tap to add clips",
+                        pillBg = kairoColors.editorPill,
+                        accentTint = kairoColors.kairoCyan,
+                    )
                 }
+            }
+
+            if (densityMode == WorkspaceDensityMode.EXPERT) {
+                AdvancedViewportHud(
+                    playheadMsFlow = playheadMsFlow,
+                    fps = document.targetFps,
+                    ratioLabel = document.aspectRatio.label,
+                    useProxy = useProxyPreview,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp),
+                )
             }
         }
 
@@ -448,18 +449,97 @@ fun StudioViewport(
 }
 
 @Composable
+private fun IsolatedViewportTextFallback(
+    playheadMsFlow: StateFlow<Long>,
+    clips: List<TimelineClip>,
+    fallbackLabel: String,
+    pillBg: Color,
+    accentTint: Color,
+) {
+    val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
+    val activeText = remember(clips, playheadMs) {
+        clips.firstOrNull {
+            it.mediaType == TrackType.TEXT && playheadMs in it.startTimeMs..(it.startTimeMs + it.durationMs)
+        }
+    }
+    if (activeText != null) {
+        Text(
+            text = activeText.textConfig?.text ?: activeText.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
+    } else {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(pillBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = accentTint)
+            }
+            Text(
+                text = fallbackLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9CA3AF),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdvancedViewportHud(
+    playheadMsFlow: StateFlow<Long>,
+    fps: Int,
+    ratioLabel: String,
+    useProxy: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
+    val sec = playheadMs / 1000L
+    val msRem = (playheadMs % 1000L) / 10L
+    val tc = String.format(Locale.US, "%02d:%02d.%02d", sec / 60L, sec % 60L, msRem)
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xAA0A0D12),
+        border = BorderStroke(1.dp, Color(0x4400E5FF)),
+        modifier = modifier,
+    ) {
+        Text(
+            text = "$ratioLabel • ${fps}fps • ${if (useProxy) "540p" else "HD"} • $tc",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 9.5.sp,
+            ),
+            color = Color(0xFF00E5FF),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
 fun MultiTrackTimelineView(
     document: TimelineProjectDocument,
     assets: List<MediaAssetEntity>,
     filmstripsByUri: Map<String, List<String>>,
-    playheadMs: Long,
+    playheadMsFlow: StateFlow<Long>,
     selectedClipIds: Set<String>,
     selectedTrackId: String,
     zoom: Float,
     trackHeightTier: TrackHeightTier,
     showWaveforms: Boolean,
     multiSelectMode: Boolean,
+    densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
+    useProxyPreview: Boolean = false,
+    showSafeMargins: Boolean = false,
     onSeekMs: (Long) -> Unit,
+    onScrubMs: (Long) -> Unit = onSeekMs,
     onZoomChange: (Float) -> Unit,
     onCycleTrackHeight: () -> Unit,
     onToggleWaveforms: () -> Unit,
@@ -474,6 +554,9 @@ fun MultiTrackTimelineView(
     onTrimClip: (clipId: String, deltaStartMs: Long, deltaEndMs: Long) -> Unit,
     onToggleMultiSelect: () -> Unit,
     onToggleSnap: () -> Unit,
+    onToggleProxy: () -> Unit = {},
+    onToggleSafeMargins: () -> Unit = {},
+    onToggleSideBySide: () -> Unit = {},
     onZoomFit: () -> Unit = {},
     onSplitAllTracks: () -> Unit = {},
     onJumpMarker: (Boolean) -> Unit = {},
@@ -493,6 +576,10 @@ fun MultiTrackTimelineView(
     val density = LocalDensity.current
     val json = remember { Json { ignoreUnknownKeys = true } }
     val assetByUri = remember(assets) { assets.associateBy { it.uriString } }
+    val clipsByTrack = remember(document.clips) {
+        document.clips.groupBy { it.trackId }.mapValues { (_, list) -> list.sortedBy { it.startTimeMs } }
+    }
+    val beatMarkers = remember(document.markers) { document.markers.filter { it.isBeatMarker } }
     val pxPerSecDp: Dp = (58f * zoom).dp
     val pxPerSecPx = with(density) { pxPerSecDp.toPx() }.coerceAtLeast(12f)
     val totalSec = (document.totalDurationMs / 1000f).coerceAtLeast(10f)
@@ -500,8 +587,8 @@ fun MultiTrackTimelineView(
     val trackHorizScroll = rememberScrollState()
     val trackVertScroll = rememberScrollState()
 
-    // Order CapCut timeline top-to-bottom: Primary Video -> Overlay -> Audio -> Text -> FX/Others
-    val orderedTracks = remember(document.tracks) {
+    // Order CapCut timeline top-to-bottom; in Easy mode hide empty Overlay/Adjustment tracks for zero clutter
+    val orderedTracks = remember(document.tracks, clipsByTrack, densityMode) {
         val priority = { t: TimelineTrack ->
             when {
                 t.id == "track_v1" || t.type == TrackType.VIDEO -> 0
@@ -511,19 +598,31 @@ fun MultiTrackTimelineView(
                 else -> 4
             }
         }
-        document.tracks.sortedWith(compareBy(priority, { it.orderIndex }))
-    }
-
-    val gutterWidth = 60.dp
-    val trackSpacing = 6.dp
-    val heightForTrack: (TimelineTrack) -> Dp = { tr ->
-        when {
-            tr.id == "track_v1" || tr.type == TrackType.VIDEO -> 56.dp
-            else -> 40.dp
+        val filtered = if (densityMode == WorkspaceDensityMode.BEGINNER) {
+            document.tracks.filter { tr ->
+                tr.id == "track_v1" || tr.id == "track_a1" || tr.id == "track_text" ||
+                    clipsByTrack[tr.id].orEmpty().isNotEmpty()
+            }
+        } else {
+            document.tracks
         }
+        filtered.sortedWith(compareBy(priority, { it.orderIndex }))
     }
 
-    val coverThumb = remember(document.clips, filmstripsByUri, assets) {
+    val gutterWidth = if (densityMode == WorkspaceDensityMode.BEGINNER) 54.dp else 60.dp
+    val trackSpacing = if (densityMode == WorkspaceDensityMode.EXPERT) 5.dp else 6.dp
+    val heightScale = when {
+        densityMode != WorkspaceDensityMode.EXPERT -> 1.0f
+        trackHeightTier == TrackHeightTier.COMPACT -> 0.84f
+        trackHeightTier == TrackHeightTier.EXPANDED -> 1.24f
+        else -> 1.0f
+    }
+    val heightForTrack: (TimelineTrack) -> Dp = { tr ->
+        val base = if (tr.id == "track_v1" || tr.type == TrackType.VIDEO) 56.dp else 40.dp
+        (base.value * heightScale).dp
+    }
+
+    val coverThumb = remember(document.clips, filmstripsByUri, assetByUri) {
         val firstVisual = document.clips.firstOrNull {
             (it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE) && !it.mediaUri.isNullOrBlank()
         }
@@ -554,15 +653,7 @@ fun MultiTrackTimelineView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = formatShortTimecode(playheadMs),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = Color.White,
-                    )
+                    CapCutPlayheadTimecode(playheadMsFlow = playheadMsFlow)
                     Text(
                         text = "/ ${formatShortTimecode(document.totalDurationMs)}",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -586,9 +677,34 @@ fun MultiTrackTimelineView(
                         pxPerSecPx = pxPerSecPx,
                         zoom = zoom,
                         markers = document.markers,
-                        onSeekMs = onSeekMs,
+                        onScrubMs = onScrubMs,
                     )
                 }
+            }
+
+            // Advanced Editing Mode: Pro NLE Workstation Control Strip directly above tracks
+            if (densityMode == WorkspaceDensityMode.EXPERT) {
+                ProNleTimelineToolbarStrip(
+                    snapEnabled = document.snapEnabled,
+                    multiSelectMode = multiSelectMode,
+                    loopEnabled = document.loopEnabled,
+                    showWaveforms = showWaveforms,
+                    showSafeMargins = showSafeMargins,
+                    useProxyPreview = useProxyPreview,
+                    sideBySideCompare = document.sideBySideCompare,
+                    trackHeightLabel = trackHeightTier.label,
+                    onToggleSnap = onToggleSnap,
+                    onToggleMultiSelect = onToggleMultiSelect,
+                    onAddTrack = { onAddTrack(TrackType.VIDEO) },
+                    onSplitAll = onSplitAllTracks,
+                    onToggleLoop = onToggleLoop,
+                    onToggleWaveforms = onToggleWaveforms,
+                    onCycleTrackHeight = onCycleTrackHeight,
+                    onToggleSafeMargins = onToggleSafeMargins,
+                    onToggleProxy = onToggleProxy,
+                    onToggleSideBySide = onToggleSideBySide,
+                    onZoomFit = onZoomFit,
+                )
             }
 
             // Tracks Body (Synchronized Vertical Scroll + Left Gutter + Horizontally Scrollable Lanes)
@@ -621,7 +737,7 @@ fun MultiTrackTimelineView(
                         }
                     }
 
-                    // Horizontally Scrollable Lanes + Full-Height White Playhead Needle
+                    // Horizontally Scrollable Lanes + GPU-Translated Playhead Needle (Zero Re-layout!)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -637,11 +753,11 @@ fun MultiTrackTimelineView(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(trackSpacing)) {
                                 orderedTracks.forEach { track ->
-                                    val trackClips = document.clips.filter { it.trackId == track.id }.sortedBy { it.startTimeMs }
+                                    val trackClips = clipsByTrack[track.id].orEmpty()
                                     CapCutTrackLane(
                                         track = track,
                                         clips = trackClips,
-                                        beatMarkers = document.markers.filter { it.isBeatMarker },
+                                        beatMarkers = beatMarkers,
                                         assetByUri = assetByUri,
                                         filmstripsByUri = filmstripsByUri,
                                         json = json,
@@ -662,20 +778,15 @@ fun MultiTrackTimelineView(
                                 }
                             }
 
-                            // Crisp Full-Height White CapCut Playhead Line
-                            val playheadOffsetDp = pxPerSecDp * (playheadMs / 1000f)
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = playheadOffsetDp - 1.dp)
-                                    .width(2.dp)
-                                    .fillMaxHeight()
-                                    .background(Color.White),
+                            CapCutPlayheadLine(
+                                playheadMsFlow = playheadMsFlow,
+                                pxPerSecPx = pxPerSecPx,
                             )
                         }
                     }
                 }
 
-                // Floating Cyan-Glow Kairo AI Orb anchored on lower-left gutter (matches Screenshot 4 & 5)
+                // Floating Cyan-Glow Kairo AI Orb anchored on lower-left gutter
                 Surface(
                     onClick = onOpenKairoOrb,
                     shape = CircleShape,
@@ -703,6 +814,108 @@ fun MultiTrackTimelineView(
 }
 
 @Composable
+private fun CapCutPlayheadTimecode(playheadMsFlow: StateFlow<Long>) {
+    val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
+    Text(
+        text = formatShortTimecode(playheadMs),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = Color.White,
+    )
+}
+
+@Composable
+private fun CapCutPlayheadLine(
+    playheadMsFlow: StateFlow<Long>,
+    pxPerSecPx: Float,
+) {
+    val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
+    val halfWidthPx = with(LocalDensity.current) { 1.dp.toPx() }
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                translationX = ((playheadMs / 1000f) * pxPerSecPx - halfWidthPx).coerceAtLeast(0f)
+            }
+            .width(2.dp)
+            .fillMaxHeight()
+            .background(Color.White),
+    )
+}
+
+@Composable
+private fun ProNleTimelineToolbarStrip(
+    snapEnabled: Boolean,
+    multiSelectMode: Boolean,
+    loopEnabled: Boolean,
+    showWaveforms: Boolean,
+    showSafeMargins: Boolean,
+    useProxyPreview: Boolean,
+    sideBySideCompare: Boolean,
+    trackHeightLabel: String,
+    onToggleSnap: () -> Unit,
+    onToggleMultiSelect: () -> Unit,
+    onAddTrack: () -> Unit,
+    onSplitAll: () -> Unit,
+    onToggleLoop: () -> Unit,
+    onToggleWaveforms: () -> Unit,
+    onCycleTrackHeight: () -> Unit,
+    onToggleSafeMargins: () -> Unit,
+    onToggleProxy: () -> Unit,
+    onToggleSideBySide: () -> Unit,
+    onZoomFit: () -> Unit,
+) {
+    val kairoColors = LocalKairoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF14161D))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProStripChip("Snap", snapEnabled, kairoColors.kairoCyan, onToggleSnap)
+        ProStripChip("Multi", multiSelectMode, kairoColors.kairoCyan, onToggleMultiSelect)
+        ProStripChip("Blade All", false, kairoColors.kairoCyan, onSplitAll)
+        ProStripChip("+ Track", false, kairoColors.kairoCyan, onAddTrack)
+        ProStripChip("Loop", loopEnabled, kairoColors.kairoCyan, onToggleLoop)
+        ProStripChip("Waves", showWaveforms, kairoColors.audioTeal, onToggleWaveforms)
+        ProStripChip("H: $trackHeightLabel", false, kairoColors.kairoCyan, onCycleTrackHeight)
+        ProStripChip("Grid", showSafeMargins, kairoColors.kairoCyan, onToggleSafeMargins)
+        ProStripChip("540p Proxy", useProxyPreview, kairoColors.kairoCyan, onToggleProxy)
+        ProStripChip("Split View", sideBySideCompare, kairoColors.kairoCyan, onToggleSideBySide)
+        ProStripChip("Fit", false, kairoColors.kairoCyan, onZoomFit)
+    }
+}
+
+@Composable
+private fun ProStripChip(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        color = if (active) accent.copy(alpha = 0.2f) else Color(0xFF1E212B),
+        border = BorderStroke(1.dp, if (active) accent else Color(0xFF2B2F3C)),
+        modifier = Modifier.testTag("pro_strip_${label.lowercase().replace(" ", "_")}"),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            color = if (active) accent else Color(0xFFD1D5DB),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun CapCutTimeRuler(
     height: Dp,
     laneWidth: Dp,
@@ -710,7 +923,7 @@ private fun CapCutTimeRuler(
     pxPerSecPx: Float,
     zoom: Float,
     markers: List<com.example.core.model.TimelineMarker>,
-    onSeekMs: (Long) -> Unit,
+    onScrubMs: (Long) -> Unit,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = remember {
@@ -728,14 +941,14 @@ private fun CapCutTimeRuler(
             .pointerInput(pxPerSecPx, totalDurationMs) {
                 detectTapGestures { offset ->
                     val ms = ((offset.x / pxPerSecPx) * 1000f).roundToLong().coerceIn(0L, totalDurationMs)
-                    onSeekMs(ms)
+                    onScrubMs(ms)
                 }
             }
             .pointerInput(pxPerSecPx, totalDurationMs) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
                     val ms = ((change.position.x / pxPerSecPx) * 1000f).roundToLong().coerceIn(0L, totalDurationMs)
-                    onSeekMs(ms)
+                    onScrubMs(ms)
                 }
             }
             .testTag("timeline_time_ruler"),
@@ -1025,11 +1238,15 @@ private fun CapCutTrackLane(
                 if (filmstripFrames.isNotEmpty() && clip.mediaType != TrackType.AUDIO && clip.mediaType != TrackType.TEXT && clip.mediaType != TrackType.EFFECT) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         filmstripFrames.forEach { framePath ->
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
+                            val req = remember(framePath, context) {
+                                ImageRequest.Builder(context)
                                     .data(File(framePath))
+                                    .size(144, 82)
                                     .crossfade(false)
-                                    .build(),
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = req,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -1039,8 +1256,15 @@ private fun CapCutTrackLane(
                         }
                     }
                 } else if (clip.mediaType != TrackType.AUDIO && clip.mediaUri != null && (clip.mediaType == TrackType.IMAGE || clip.mediaType == TrackType.OVERLAY || clip.mediaType == TrackType.VIDEO)) {
+                    val req = remember(clip.mediaUri, context) {
+                        ImageRequest.Builder(context)
+                            .data(Uri.parse(clip.mediaUri))
+                            .size(180, 120)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = ImageRequest.Builder(context).data(Uri.parse(clip.mediaUri)).build(),
+                        model = req,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

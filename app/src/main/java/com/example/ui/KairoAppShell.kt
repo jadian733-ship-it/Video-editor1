@@ -401,6 +401,8 @@ fun KairoAppShell(
                                 exportJobs = exportJobs,
                                 whatsNewLatest = mainViewModel.whatsNewCatalog.firstOrNull(),
                                 lastViewedReleaseTag = preferences.lastViewedReleaseTag,
+                                densityMode = preferences.workspaceDensity,
+                                onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                 onCreateProject = { title, ratio, fps, isAmv, ws ->
                                     mainViewModel.createNewProject(title, ratio, fps, isAmv) { id ->
                                         navController.navigate(
@@ -545,6 +547,7 @@ fun KairoAppShell(
                                     exportJobs = exportJobs,
                                     capabilities = capabilities,
                                     densityMode = preferences.workspaceDensity,
+                                    onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                     isExpandedWidth = isExpandedStudio,
                                     onRelinkAsset = mainViewModel::relinkMediaAsset,
                                     onCancelExport = mainViewModel::cancelExportJob,
@@ -572,6 +575,7 @@ fun KairoAppShell(
                                     exportJobs = exportJobs,
                                     capabilities = capabilities,
                                     densityMode = preferences.workspaceDensity,
+                                    onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                     onRelinkAsset = mainViewModel::relinkMediaAsset,
                                     onCancelExport = mainViewModel::cancelExportJob,
                                     onOpenCommandPalette = { showCommandPalette = true },

@@ -39,8 +39,12 @@ import com.example.media.AudioAnalysisHelper
 import com.example.media.SfxPreset
 import com.example.media.SfxSynthesizer
 import com.example.media.VoiceoverState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,7 +54,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -124,18 +130,28 @@ class StudioViewModel(
     private val _composition = MutableStateFlow<Composition?>(null)
     val composition: StateFlow<Composition?> = _composition.asStateFlow()
 
+    private val _playheadMs = MutableStateFlow(0L)
+    val playheadMs: StateFlow<Long> = _playheadMs.asStateFlow()
+
     private val undoStack = ArrayDeque<TimelineHistoryEntry>()
     private val redoStack = ArrayDeque<TimelineHistoryEntry>()
     private var autosaveJob: Job? = null
+    private var compositionBuildJob: Job? = null
+    private var diagnosticsJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val loaded = container.localProjectRepository.loadOrCreateDocument(projectId.ifBlank { null }, amvDefault = amvMode)
-            val missingCount = container.mediaAnalyzer.verifyMissingAssets(loaded.projectId)
-            val projAssets = container.database.mediaAssetDao().getForProject(loaded.projectId)
-            val caps = container.diagnosticsEngine.inspectCapabilities()
-            val report = container.diagnosticsEngine.inspectPortability(loaded, projAssets)
-            val doctor = container.diagnosticsEngine.inspectRenderDoctor(loaded, projAssets, _uiState.value.exportSettings, caps)
+            val loaded = withContext(Dispatchers.IO) {
+                container.localProjectRepository.loadOrCreateDocument(projectId.ifBlank { null }, amvDefault = amvMode)
+            }
+            val (missingCount, projAssets, caps, report, doctor) = withContext(Dispatchers.Default) {
+                val missing = container.mediaAnalyzer.verifyMissingAssets(loaded.projectId)
+                val assetsList = container.database.mediaAssetDao().getForProject(loaded.projectId)
+                val capabilities = container.diagnosticsEngine.inspectCapabilities()
+                val portReport = container.diagnosticsEngine.inspectPortability(loaded, assetsList)
+                val docReport = container.diagnosticsEngine.inspectRenderDoctor(loaded, assetsList, _uiState.value.exportSettings, capabilities)
+                NleInitBundle(missing, assetsList, capabilities, portReport, docReport)
+            }
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 document = loaded,
@@ -144,39 +160,65 @@ class StudioViewModel(
                 renderDoctorReport = doctor,
                 statusNotice = if (missingCount > 0) "$missingCount missing media file(s) detected" else null,
             )
-            rebuildComposition()
+            rebuildComposition(debounced = false)
         }
 
-        // Keep multi-frame filmstrips decoded in background cache for visual NLE timeline clips
+        // Parallelize multi-frame filmstrip decoding in background cache for instant timeline thumbnails
         viewModelScope.launch {
             assets.collect { currentAssets ->
-                val map = _filmstripsByUri.value.toMutableMap()
-                currentAssets
-                    .filter { it.mediaType == TrackType.VIDEO.name || it.mediaType == TrackType.IMAGE.name }
-                    .forEach { asset ->
-                        if (asset.uriString !in map) {
-                            val strip = container.mediaAnalyzer.extractOrGetFilmstrip(asset, frameCount = 6)
-                            if (strip.isNotEmpty()) {
-                                map[asset.uriString] = strip
+                val existingMap = _filmstripsByUri.value
+                val missingAssets = currentAssets
+                    .filter { (it.mediaType == TrackType.VIDEO.name || it.mediaType == TrackType.IMAGE.name) && it.uriString !in existingMap }
+                if (missingAssets.isNotEmpty()) {
+                    val extracted = coroutineScope {
+                        missingAssets.map { asset ->
+                            async(Dispatchers.IO) {
+                                asset.uriString to container.mediaAnalyzer.extractOrGetFilmstrip(asset, frameCount = 6)
                             }
+                        }.awaitAll()
+                    }
+                    val nextMap = _filmstripsByUri.value.toMutableMap()
+                    var changed = false
+                    extracted.forEach { (uri, strip) ->
+                        if (strip.isNotEmpty()) {
+                            nextMap[uri] = strip
+                            changed = true
                         }
                     }
-                _filmstripsByUri.value = map
+                    if (changed) _filmstripsByUri.value = nextMap
+                }
             }
         }
     }
 
+    private data class NleInitBundle(
+        val missingCount: Int,
+        val assetsList: List<MediaAssetEntity>,
+        val caps: com.example.core.diagnostics.DeviceCapabilitiesSnapshot,
+        val portability: ProjectPortabilityReport,
+        val doctor: RenderDoctorReport,
+    )
+
     fun selectWorkspace(workspace: StudioWorkspace) {
-        _uiState.value = _uiState.value.copy(activeWorkspace = workspace)
+        _uiState.update { it.copy(activeWorkspace = workspace) }
     }
 
-    fun setPlayheadMs(ms: Long) {
+    fun setPlayheadMs(ms: Long, fromPlaybackPoll: Boolean = false) {
         val maxDur = _uiState.value.document.totalDurationMs
-        _uiState.value = _uiState.value.copy(playheadMs = ms.coerceIn(0L, maxDur))
+        val clamped = ms.coerceIn(0L, maxDur)
+        _playheadMs.value = clamped
+        if (!fromPlaybackPoll) {
+            _uiState.update { if (it.playheadMs == clamped) it else it.copy(playheadMs = clamped) }
+        }
     }
 
     fun setPlaying(playing: Boolean) {
-        _uiState.value = _uiState.value.copy(isPlaying = playing)
+        _uiState.update {
+            it.copy(
+                isPlaying = playing,
+                playheadMs = _playheadMs.value.coerceIn(0L, it.document.totalDurationMs),
+            )
+        }
     }
 
     fun toggleSafeMargins() {
@@ -222,17 +264,22 @@ class StudioViewModel(
     }
 
     private fun refreshDiagnostics(doc: TimelineProjectDocument, settings: ExportSettings = _uiState.value.exportSettings) {
-        val currentAssets = assets.value
-        val caps = container.diagnosticsEngine.inspectCapabilities()
-        val report = container.diagnosticsEngine.inspectPortability(doc, currentAssets, settings.bitrateMbps)
-        val doctor = container.diagnosticsEngine.inspectRenderDoctor(doc, currentAssets, settings, caps)
-        _uiState.value = _uiState.value.copy(portabilityReport = report, renderDoctorReport = doctor)
+        diagnosticsJob?.cancel()
+        diagnosticsJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(120L)
+            val currentAssets = assets.value
+            val caps = container.diagnosticsEngine.inspectCapabilities()
+            val report = container.diagnosticsEngine.inspectPortability(doc, currentAssets, settings.bitrateMbps)
+            val doctor = container.diagnosticsEngine.inspectRenderDoctor(doc, currentAssets, settings, caps)
+            _uiState.update { it.copy(portabilityReport = report, renderDoctorReport = doctor) }
+        }
     }
 
     private fun commitDocument(
         next: TimelineProjectDocument,
         rebuildMedia: Boolean = true,
         actionLabel: String = "Edit r${next.revision}",
+        debounceMediaRebuild: Boolean = false,
     ) {
         val current = _uiState.value.document
         if (next == current) return
@@ -240,18 +287,16 @@ class StudioViewModel(
         undoStack.addLast(TimelineHistoryEntry(label = actionLabel, document = current))
         redoStack.clear()
 
-        val caps = container.diagnosticsEngine.inspectCapabilities()
-        val report = container.diagnosticsEngine.inspectPortability(next, assets.value, _uiState.value.exportSettings.bitrateMbps)
-        val doctor = container.diagnosticsEngine.inspectRenderDoctor(next, assets.value, _uiState.value.exportSettings, caps)
-        _uiState.value = _uiState.value.copy(
-            document = next,
-            canUndo = undoStack.isNotEmpty(),
-            canRedo = false,
-            historyEntries = undoStack.toList().reversed(),
-            portabilityReport = report,
-            renderDoctorReport = doctor,
-        )
-        if (rebuildMedia) rebuildComposition()
+        _uiState.update {
+            it.copy(
+                document = next,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = false,
+                historyEntries = undoStack.toList().reversed(),
+            )
+        }
+        refreshDiagnostics(next)
+        if (rebuildMedia) rebuildComposition(debounced = debounceMediaRebuild)
         scheduleAutosave()
     }
 
@@ -392,7 +437,7 @@ class StudioViewModel(
             mediaUri = asset.uriString,
             mediaType = if (asOverlay) TrackType.OVERLAY else assetType,
             durationMs = asset.durationMs,
-            atTimeMs = _uiState.value.playheadMs,
+            atTimeMs = _playheadMs.value,
         )
         commitDocument(next)
         next.clips.lastOrNull()?.let { selectClip(it.id) }
@@ -413,7 +458,7 @@ class StudioViewModel(
                 mediaUri = result.asset.uriString,
                 mediaType = TrackType.AUDIO,
                 durationMs = result.asset.durationMs,
-                atTimeMs = _uiState.value.playheadMs,
+                atTimeMs = _playheadMs.value,
             )
             commitDocument(next)
             next.clips.lastOrNull()?.let { selectClip(it.id) }
@@ -436,7 +481,7 @@ class StudioViewModel(
             mediaUri = null,
             mediaType = TrackType.TEXT,
             durationMs = 3_000L,
-            atTimeMs = _uiState.value.playheadMs,
+            atTimeMs = _playheadMs.value,
             textConfig = cfg,
         )
         commitDocument(next)
@@ -445,12 +490,12 @@ class StudioViewModel(
 
     fun updateSelectedTextConfig(cfg: TextLayerConfig) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateTextConfig(_uiState.value.document, clip.id, cfg))
+        commitDocument(TimelineEngine.updateTextConfig(_uiState.value.document, clip.id, cfg), debounceMediaRebuild = true)
     }
 
     fun splitSelectedAtPlayhead() {
         val clip = _uiState.value.primarySelectedClip ?: return
-        val next = TimelineEngine.splitClipAt(_uiState.value.document, clip.id, _uiState.value.playheadMs)
+        val next = TimelineEngine.splitClipAt(_uiState.value.document, clip.id, _playheadMs.value)
         commitDocument(next)
     }
 
@@ -481,7 +526,7 @@ class StudioViewModel(
     fun alignSelectedToPlayhead() {
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(
-            TimelineEngine.alignClipToPlayhead(_uiState.value.document, clip.id, _uiState.value.playheadMs),
+            TimelineEngine.alignClipToPlayhead(_uiState.value.document, clip.id, _playheadMs.value),
             actionLabel = "Align to Playhead",
         )
     }
@@ -504,7 +549,7 @@ class StudioViewModel(
             TimelineEngine.trimStartToPlayhead(
                 _uiState.value.document,
                 clip.id,
-                _uiState.value.playheadMs,
+                _playheadMs.value,
                 _uiState.value.document.rippleModeEnabled,
             ),
             actionLabel = "Trim In to Playhead",
@@ -517,7 +562,7 @@ class StudioViewModel(
             TimelineEngine.trimEndToPlayhead(
                 _uiState.value.document,
                 clip.id,
-                _uiState.value.playheadMs,
+                _playheadMs.value,
                 _uiState.value.document.rippleModeEnabled,
             ),
             actionLabel = "Trim Out to Playhead",
@@ -525,7 +570,7 @@ class StudioViewModel(
     }
 
     fun splitAllAtPlayhead() {
-        val next = TimelineEngine.splitAllTracksAt(_uiState.value.document, _uiState.value.playheadMs)
+        val next = TimelineEngine.splitAllTracksAt(_uiState.value.document, _playheadMs.value)
         if (next != _uiState.value.document) {
             commitDocument(next, actionLabel = "Blade All Tracks")
             _uiState.value = _uiState.value.copy(statusNotice = "Split all unlocked clips at playhead")
@@ -561,7 +606,7 @@ class StudioViewModel(
     }
 
     fun selectClipsAfterPlayhead() {
-        val p = _uiState.value.playheadMs
+        val p = _playheadMs.value
         val ids = _uiState.value.document.clips.filter { it.startTimeMs + it.durationMs > p }.map { it.id }.toSet()
         _uiState.value = _uiState.value.copy(
             selectedClipIds = ids,
@@ -581,7 +626,7 @@ class StudioViewModel(
             _uiState.value = _uiState.value.copy(statusNotice = "No markers on timeline")
             return
         }
-        val cur = _uiState.value.playheadMs
+        val cur = _playheadMs.value
         val target = if (next) {
             markers.firstOrNull { it.timeMs > cur + 20L } ?: markers.first()
         } else {
@@ -594,10 +639,10 @@ class StudioViewModel(
         val beats = _uiState.value.document.markers.filter { it.isBeatMarker }
         if (beats.isEmpty()) {
             val step = (60_000.0 / _uiState.value.document.bpm.coerceIn(40f, 240f)).toLong().coerceAtLeast(250L)
-            val snapped = ((_uiState.value.playheadMs + step / 2) / step) * step
+            val snapped = ((_playheadMs.value + step / 2) / step) * step
             setPlayheadMs(snapped)
         } else {
-            val cur = _uiState.value.playheadMs
+            val cur = _playheadMs.value
             val nearest = beats.minByOrNull { kotlin.math.abs(it.timeMs - cur) } ?: return
             setPlayheadMs(nearest.timeMs)
         }
@@ -648,7 +693,7 @@ class StudioViewModel(
 
     fun insertFreezeFrameSelected() {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.insertFreezeFrame(_uiState.value.document, clip.id, _uiState.value.playheadMs))
+        commitDocument(TimelineEngine.insertFreezeFrame(_uiState.value.document, clip.id, _playheadMs.value))
     }
 
     fun mergeSelectedWithNext() {
@@ -658,7 +703,7 @@ class StudioViewModel(
 
     fun setSelectedSpeed(speed: Float) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateClipSpeed(_uiState.value.document, clip.id, speed))
+        commitDocument(TimelineEngine.updateClipSpeed(_uiState.value.document, clip.id, speed), debounceMediaRebuild = true)
     }
 
     fun applySpeedRamp(presetName: String) {
@@ -668,7 +713,7 @@ class StudioViewModel(
 
     fun updateSpeedRampPoints(points: List<SpeedRampPoint>) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateSpeedRampPoints(_uiState.value.document, clip.id, points))
+        commitDocument(TimelineEngine.updateSpeedRampPoints(_uiState.value.document, clip.id, points), debounceMediaRebuild = true)
     }
 
     fun toggleSelectedReverse() {
@@ -690,7 +735,11 @@ class StudioViewModel(
 
     fun updateTransform(transform: ClipTransform) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateTransform(_uiState.value.document, clip.id, transform), actionLabel = "Transform ${clip.title}")
+        commitDocument(
+            TimelineEngine.updateTransform(_uiState.value.document, clip.id, transform),
+            actionLabel = "Transform ${clip.title}",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun resetTransform() {
@@ -700,12 +749,20 @@ class StudioViewModel(
 
     fun updateMask(mask: MaskConfig) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateMask(_uiState.value.document, clip.id, mask), actionLabel = "Mask ${clip.title}")
+        commitDocument(
+            TimelineEngine.updateMask(_uiState.value.document, clip.id, mask),
+            actionLabel = "Mask ${clip.title}",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun updateColourGrade(grade: ColourGradeConfig) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateColourGrade(_uiState.value.document, clip.id, grade), actionLabel = "Colour ${clip.title}")
+        commitDocument(
+            TimelineEngine.updateColourGrade(_uiState.value.document, clip.id, grade),
+            actionLabel = "Colour ${clip.title}",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun resetColourGrade() {
@@ -744,7 +801,11 @@ class StudioViewModel(
 
     fun updateAudioMix(mix: AudioMixConfig) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, mix), actionLabel = "Audio Mix")
+        commitDocument(
+            TimelineEngine.updateAudioMix(_uiState.value.document, clip.id, mix),
+            actionLabel = "Audio Mix",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun resetAudioMix() {
@@ -817,7 +878,11 @@ class StudioViewModel(
 
     fun addOrUpdateEffect(effect: EffectNode) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.addOrUpdateEffect(_uiState.value.document, clip.id, effect), actionLabel = "FX ${effect.type.displayName}")
+        commitDocument(
+            TimelineEngine.addOrUpdateEffect(_uiState.value.document, clip.id, effect),
+            actionLabel = "FX ${effect.type.displayName}",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun applyEffectToSelectedClips(effect: EffectNode) {
@@ -891,7 +956,7 @@ class StudioViewModel(
     }
 
     fun addAdjustmentLayerClip() {
-        val next = TimelineEngine.addAdjustmentClip(_uiState.value.document, _uiState.value.playheadMs)
+        val next = TimelineEngine.addAdjustmentClip(_uiState.value.document, _playheadMs.value)
         commitDocument(next, actionLabel = "Add Adjustment Layer")
         next.clips.lastOrNull()?.let { selectClip(it.id) }
         _uiState.value = _uiState.value.copy(
@@ -939,7 +1004,8 @@ class StudioViewModel(
     fun setLoopRangeToSelectedOrPlayhead(setInPoint: Boolean) {
         val doc = _uiState.value.document
         val selected = _uiState.value.primarySelectedClip
-        if (selected != null && setInPoint && _uiState.value.playheadMs == doc.loopStartMs) {
+        val playMs = _playheadMs.value
+        if (selected != null && setInPoint && playMs == doc.loopStartMs) {
             commitDocument(
                 doc.copy(
                     loopEnabled = true,
@@ -952,8 +1018,8 @@ class StudioViewModel(
             )
             return
         }
-        val nextStart = if (setInPoint) _uiState.value.playheadMs else doc.loopStartMs
-        val nextEnd = if (!setInPoint) _uiState.value.playheadMs.coerceAtLeast(nextStart + 400L)
+        val nextStart = if (setInPoint) playMs else doc.loopStartMs
+        val nextEnd = if (!setInPoint) playMs.coerceAtLeast(nextStart + 400L)
         else doc.loopEndMs.coerceAtLeast(nextStart + 400L).coerceAtMost(doc.totalDurationMs)
         commitDocument(
             doc.copy(loopEnabled = true, loopStartMs = nextStart, loopEndMs = nextEnd, revision = doc.revision + 1),
@@ -969,7 +1035,7 @@ class StudioViewModel(
 
     fun addKeyframeAtPlayhead(property: KeyframeProperty, value: Float, mode: InterpolationMode = InterpolationMode.BEZIER) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        val localOffset = (_uiState.value.playheadMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
+        val localOffset = (_playheadMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs)
         commitDocument(TimelineEngine.addKeyframe(_uiState.value.document, clip.id, property, localOffset, value, mode))
     }
 
@@ -980,7 +1046,7 @@ class StudioViewModel(
 
     fun updateKeyframeHandles(keyframeId: String, handleInY: Float, handleOutY: Float) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.updateKeyframeHandles(_uiState.value.document, clip.id, keyframeId, handleInY, handleOutY))
+        commitDocument(TimelineEngine.updateKeyframeHandles(_uiState.value.document, clip.id, keyframeId, handleInY, handleOutY), debounceMediaRebuild = true)
     }
 
     fun copyKeyframesFromSelected() {
@@ -1006,7 +1072,7 @@ class StudioViewModel(
     }
 
     fun addBeatMarkerAtPlayhead(label: String = "Beat") {
-        commitDocument(TimelineEngine.addMarker(_uiState.value.document, _uiState.value.playheadMs, label, isBeat = true), rebuildMedia = false)
+        commitDocument(TimelineEngine.addMarker(_uiState.value.document, _playheadMs.value, label, isBeat = true), rebuildMedia = false)
     }
 
     fun generateBpmBeatGrid(bpm: Float) {
@@ -1221,10 +1287,11 @@ class StudioViewModel(
     // --- CapCut Signature Features (Beat Highlight, Captions, Voice FX, Retouch, Canvas, Cover) ---
 
     fun toggleBeatAtPlayhead(): Boolean {
-        val (next, added) = TimelineEngine.toggleBeatMarkerAt(_uiState.value.document, _uiState.value.playheadMs)
+        val playMs = _playheadMs.value
+        val (next, added) = TimelineEngine.toggleBeatMarkerAt(_uiState.value.document, playMs)
         commitDocument(next, rebuildMedia = false, actionLabel = if (added) "Add Beat" else "Delete Beat")
         _uiState.value = _uiState.value.copy(
-            statusNotice = if (added) "Beat marker added at ${_uiState.value.playheadMs}ms" else "Removed beat marker at playhead",
+            statusNotice = if (added) "Beat marker added at ${playMs}ms" else "Removed beat marker at playhead",
         )
         return added
     }
@@ -1280,7 +1347,7 @@ class StudioViewModel(
         val next = TimelineEngine.generateTimedCaptions(
             doc = _uiState.value.document,
             rawLines = lines,
-            startMs = _uiState.value.playheadMs,
+            startMs = _playheadMs.value,
             presetName = presetName,
             wordByWord = wordByWord,
         )
@@ -1448,7 +1515,7 @@ class StudioViewModel(
                         mediaUri = targetAsset.uriString,
                         mediaType = if (asOverlay) TrackType.OVERLAY else assetType,
                         durationMs = targetAsset.durationMs,
-                        atTimeMs = _uiState.value.playheadMs,
+                        atTimeMs = _playheadMs.value,
                     )
                 }
                 commitDocument(workingDoc, actionLabel = "Insert Library Clips")
@@ -1464,13 +1531,21 @@ class StudioViewModel(
         }
     }
 
-    private fun rebuildComposition() {
-        val st = _uiState.value
-        _composition.value = container.compositionBuilder.buildComposition(
-            doc = st.document,
-            assets = assets.value,
-            previewQuality = st.activePreviewQuality,
-            useProxyUris = st.useProxyPreview,
-        )
+    private fun rebuildComposition(debounced: Boolean = false) {
+        compositionBuildJob?.cancel()
+        compositionBuildJob = viewModelScope.launch {
+            if (debounced) delay(90L)
+            val st = _uiState.value
+            val currentAssets = assets.value
+            val built = withContext(Dispatchers.Default) {
+                container.compositionBuilder.buildComposition(
+                    doc = st.document,
+                    assets = currentAssets,
+                    previewQuality = st.activePreviewQuality,
+                    useProxyUris = st.useProxyPreview,
+                )
+            }
+            _composition.value = built
+        }
     }
 }

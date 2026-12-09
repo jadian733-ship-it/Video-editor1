@@ -59,7 +59,6 @@ jobs:
         run: ./gradlew :app:assembleDebug -PkairoVersionCode="${KAIRO_VER_CODE}" -PkairoVersionName="${KAIRO_VER_NAME}"
 
       - name: Build Signed Release APK (when upload keystore secrets are configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -67,8 +66,12 @@ jobs:
           KAIRO_VER_CODE: ${{ github.run_number }}
           KAIRO_VER_NAME: 1.0.${{ github.run_number }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          ./gradlew :app:assembleRelease -PkairoVersionCode="${KAIRO_VER_CODE}" -PkairoVersionName="${KAIRO_VER_NAME}"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            ./gradlew :app:assembleRelease -PkairoVersionCode="${KAIRO_VER_CODE}" -PkairoVersionName="${KAIRO_VER_NAME}"
+          else
+            echo "Release keystore secrets not configured; skipping signed release APK."
+          fi
 
       - name: Package APK & compute SHA-256 checksum
         id: package
