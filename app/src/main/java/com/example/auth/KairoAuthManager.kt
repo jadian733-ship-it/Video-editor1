@@ -12,16 +12,15 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -35,18 +34,19 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 class KairoAuthManager(
-    private val auth: FirebaseAuth = Firebase.auth,
+    private val auth: FirebaseAuth? = null,
 ) {
-    fun currentUser(): FirebaseUser? = auth.currentUser
+    fun currentUser(): FirebaseUser? = auth?.currentUser
 
-    fun observeUser(): Flow<FirebaseUser?> = auth.authStateFlow()
+    fun observeUser(): Flow<FirebaseUser?> = auth?.authStateFlow() ?: flowOf(null)
 
     fun attemptAutoSignIn(
         context: Context,
         scope: CoroutineScope,
         onComplete: () -> Unit = {},
     ) {
-        if (auth.currentUser != null) {
+        val firebaseAuth = auth
+        if (firebaseAuth == null || firebaseAuth.currentUser != null) {
             onComplete()
             return
         }
@@ -55,24 +55,29 @@ class KairoAuthManager(
             onComplete()
             return
         }
-        val credentialManager = CredentialManager.create(context)
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
+        val (credentialManager, request) = runCatching {
+            val cm = CredentialManager.create(context)
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(true)
+                .build()
+            cm to GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+        }.getOrElse {
+            onComplete()
+            return
+        }
 
         scope.launch {
             try {
                 val cred = credentialManager.getCredential(context, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                    firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Silent auto sign-in fallback: keep offline studio ready; interactive button handles login.
             } finally {
                 onComplete()
@@ -87,16 +92,26 @@ class KairoAuthManager(
         onCancelled: () -> Unit,
         onError: (String) -> Unit,
     ) {
+        val firebaseAuth = auth
+        if (firebaseAuth == null) {
+            onError("Cloud sign-in is unavailable in this build (Firebase config not bundled).")
+            return
+        }
         val clientId = resolveWebClientId(activityContext)
         if (clientId.isNullOrBlank()) {
             onError("Google Sign-In client ID missing from configuration.")
             return
         }
-        val credentialManager = CredentialManager.create(activityContext)
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(signInOption)
-            .build()
+        val (credentialManager, request) = runCatching {
+            val cm = CredentialManager.create(activityContext)
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            cm to GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+        }.getOrElse { err ->
+            onError(err.localizedMessage ?: "Credential Manager unavailable on this device.")
+            return
+        }
 
         scope.launch {
             try {
@@ -104,8 +119,8 @@ class KairoAuthManager(
                 val cred = credentialManager.getCredential(activity, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                    val user = result.user ?: auth.currentUser
+                    val result = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                    val user = result.user ?: firebaseAuth.currentUser
                     if (user != null) {
                         onSuccess(user)
                     } else {
@@ -130,16 +145,16 @@ class KairoAuthManager(
         beforeSignOutCleanup: suspend () -> Unit = {},
         onComplete: () -> Unit = {},
     ) {
-        val credentialManager = CredentialManager.create(context)
+        val firebaseAuth = auth
         scope.launch {
             withContext(NonCancellable) {
                 runCatching { beforeSignOutCleanup() }
                 try {
-                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                    CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    auth.signOut()
+                    firebaseAuth?.signOut()
                     onComplete()
                 }
             }
@@ -150,7 +165,7 @@ class KairoAuthManager(
         context: Context,
         deleteRemoteData: suspend (String) -> Unit,
     ): Result<Unit> = withContext(NonCancellable) {
-        val user = auth.currentUser ?: return@withContext Result.failure(IllegalStateException("Not signed in."))
+        val user = auth?.currentUser ?: return@withContext Result.failure(IllegalStateException("Not signed in."))
         return@withContext try {
             deleteRemoteData(user.uid)
             user.delete().await()

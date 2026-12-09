@@ -203,8 +203,14 @@ class KairoAiDirector {
     private suspend fun <T> runWithFallback(
         block: suspend (GenerativeModel, String) -> T,
     ): Pair<T, String> {
+        val activeModel = runCatching { primaryModel }.getOrElse { err ->
+            throw IllegalStateException(
+                "Cloud AI Director is unavailable because Firebase is not configured in this APK build. Use the 1-tap Style Presets or bundle google-services.json.",
+                err,
+            )
+        }
         try {
-            val res = withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel, PRIMARY_MODEL) }
+            val res = withTimeout(PRIMARY_TIMEOUT_MS) { block(activeModel, PRIMARY_MODEL) }
             return res to PRIMARY_MODEL
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()

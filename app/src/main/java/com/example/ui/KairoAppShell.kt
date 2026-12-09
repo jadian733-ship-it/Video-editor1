@@ -136,10 +136,12 @@ fun KairoAppShell(
 
     LaunchedEffect(preferences.orientationPolicy) {
         val activity = context as? Activity ?: return@LaunchedEffect
-        activity.requestedOrientation = when (preferences.orientationPolicy) {
-            OrientationPolicy.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            OrientationPolicy.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            OrientationPolicy.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        runCatching {
+            activity.requestedOrientation = when (preferences.orientationPolicy) {
+                OrientationPolicy.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                OrientationPolicy.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                OrientationPolicy.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
         }
     }
 
@@ -189,10 +191,12 @@ fun KairoAppShell(
         val lightStatusBar = !isInEditorRoute && !isHomeRoute && !hubDarkMode
         val lightNavBar = !isInEditorRoute && !hubDarkMode
         SideEffect {
-            val window = (context as? Activity)?.window ?: return@SideEffect
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = lightStatusBar
-            controller.isAppearanceLightNavigationBars = lightNavBar
+            runCatching {
+                val window = (context as? Activity)?.window ?: return@SideEffect
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = lightStatusBar
+                controller.isAppearanceLightNavigationBars = lightNavBar
+            }
         }
     }
 

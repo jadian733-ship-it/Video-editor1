@@ -371,23 +371,25 @@ fun CapCutHomeScreen(
                             end = Offset(size.width, size.height * 0.75f),
                         ),
                     )
+                    val cyanRadius = (size.width * 0.45f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color(0x8800E5FF), Color.Transparent),
                             center = Offset(size.width * 0.78f, size.height * 0.25f),
-                            radius = size.width * 0.45f,
+                            radius = cyanRadius,
                         ),
                         center = Offset(size.width * 0.78f, size.height * 0.25f),
-                        radius = size.width * 0.45f,
+                        radius = cyanRadius,
                     )
+                    val pinkRadius = (size.width * 0.42f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color(0x77FF2A6D), Color.Transparent),
                             center = Offset(size.width * 0.22f, size.height * 0.35f),
-                            radius = size.width * 0.42f,
+                            radius = pinkRadius,
                         ),
                         center = Offset(size.width * 0.22f, size.height * 0.35f),
-                        radius = size.width * 0.42f,
+                        radius = pinkRadius,
                     )
                     drawRect(
                         brush = Brush.verticalGradient(

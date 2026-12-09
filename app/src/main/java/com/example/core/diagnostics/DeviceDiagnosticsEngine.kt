@@ -59,31 +59,36 @@ class DeviceDiagnosticsEngine(private val context: Context) {
     )
 
     private val staticCodecCaps: StaticCodecCapabilities by lazy {
-        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val activityManager = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
         val memInfo = ActivityManager.MemoryInfo()
-        activityManager?.getMemoryInfo(memInfo)
+        runCatching { activityManager?.getMemoryInfo(memInfo) }
 
-        val glEsVersion = activityManager?.deviceConfigurationInfo?.glEsVersion ?: "2.0"
-        val totalRamMb = memInfo.totalMem / (1024L * 1024L)
+        val glEsVersion = runCatching { activityManager?.deviceConfigurationInfo?.glEsVersion }.getOrNull() ?: "2.0"
+        val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
 
         val codecs = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrNull().orEmpty()
         var h264Hw = false
         var hevcHw = false
         var max4k = false
-        codecs.filter { it.isEncoder }.forEach { info ->
-            val isHw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                info.isHardwareAccelerated
-            } else {
-                !info.name.contains("google", ignoreCase = true)
-            }
-            info.supportedTypes.forEach { mime ->
-                if (mime.equals("video/avc", ignoreCase = true) && isHw) h264Hw = true
-                if (mime.equals("video/hevc", ignoreCase = true) && isHw) hevcHw = true
-                if (!max4k && mime.startsWith("video/", ignoreCase = true)) {
-                    runCatching {
-                        val caps = info.getCapabilitiesForType(mime).videoCapabilities
-                        if (caps != null && caps.isSizeSupported(3840, 2160)) {
-                            max4k = true
+        codecs.forEach { info ->
+            runCatching {
+                if (!info.isEncoder) return@runCatching
+                val isHw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated
+                } else {
+                    !info.name.contains("google", ignoreCase = true)
+                }
+                info.supportedTypes.forEach { mime ->
+                    if (mime.equals("video/avc", ignoreCase = true) && isHw) h264Hw = true
+                    if (mime.equals("video/hevc", ignoreCase = true) && isHw) hevcHw = true
+                    if (!max4k && mime.startsWith("video/", ignoreCase = true)) {
+                        runCatching {
+                            val caps = info.getCapabilitiesForType(mime).videoCapabilities
+                            if (caps != null && caps.isSizeSupported(3840, 2160)) {
+                                max4k = true
+                            }
                         }
                     }
                 }
@@ -98,24 +103,46 @@ class DeviceDiagnosticsEngine(private val context: Context) {
         )
     }
 
+    fun baselineCapabilities(): DeviceCapabilitiesSnapshot = DeviceCapabilitiesSnapshot(
+        deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+        androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        glEsVersion = "3.0",
+        totalRamMb = 0L,
+        availableRamMb = 0L,
+        lowMemoryDevice = !android.os.Process.is64Bit(),
+        freeStorageMb = 0L,
+        supportsH264HardwareEncode = true,
+        supportsHevcHardwareEncode = false,
+        supports4kEncodeHint = false,
+        batteryPercent = 100,
+        isCharging = false,
+        recommendedPreviewScale = if (android.os.Process.is64Bit()) 1.0f else 0.75f,
+    )
+
     fun inspectCapabilities(): DeviceCapabilitiesSnapshot {
         val staticCaps = staticCodecCaps
-        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val activityManager = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
         val memInfo = ActivityManager.MemoryInfo()
-        activityManager?.getMemoryInfo(memInfo)
-        val availRamMb = memInfo.availMem / (1024L * 1024L)
+        runCatching { activityManager?.getMemoryInfo(memInfo) }
+        val availRamMb = (memInfo.availMem / (1024L * 1024L)).coerceAtLeast(0L)
 
-        val stat = StatFs(context.filesDir.absolutePath)
-        val freeStorageMb = (stat.availableBlocksLong * stat.blockSizeLong) / (1024L * 1024L)
+        val freeStorageMb = runCatching {
+            val stat = StatFs(context.filesDir.absolutePath)
+            (stat.availableBlocksLong * stat.blockSizeLong) / (1024L * 1024L)
+        }.getOrDefault(0L)
 
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
 
-        val lowMem = memInfo.lowMemory || staticCaps.totalRamMb in 1..3200
+        val lowMem = memInfo.lowMemory || staticCaps.totalRamMb in 1..3200 || !android.os.Process.is64Bit()
         val recScale = when {
             lowMem || pct < 15 -> 0.5f
             availRamMb < 1200 -> 0.75f

@@ -29,12 +29,14 @@ import com.example.updates.ReleaseItem
 import com.example.updates.UpdaterUiState
 import com.example.updates.WhatsNewEntry
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(
     private val container: KairoAppContainer,
@@ -66,7 +68,7 @@ class MainViewModel(
 
     val updaterState: StateFlow<UpdaterUiState> = container.releasesUpdater.state
 
-    private val _capabilities = MutableStateFlow(container.diagnosticsEngine.inspectCapabilities())
+    private val _capabilities = MutableStateFlow(container.diagnosticsEngine.baselineCapabilities())
     val capabilities: StateFlow<DeviceCapabilitiesSnapshot> = _capabilities.asStateFlow()
 
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -78,8 +80,12 @@ class MainViewModel(
     val sdkDocs = container.pluginSandboxEngine.sdkDocumentation()
 
     init {
-        viewModelScope.launch {
-            container.localProjectRepository.ensureStarterPresetsSeeded()
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { container.diagnosticsEngine.inspectCapabilities() }
+                .onSuccess { _capabilities.value = it }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.localProjectRepository.ensureStarterPresetsSeeded() }
         }
     }
 
@@ -92,7 +98,10 @@ class MainViewModel(
     }
 
     fun refreshCapabilities() {
-        _capabilities.value = container.diagnosticsEngine.inspectCapabilities()
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { container.diagnosticsEngine.inspectCapabilities() }
+                .onSuccess { _capabilities.value = it }
+        }
     }
 
     fun createNewProject(

@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.auth.KairoAuthManager
 import com.example.core.model.AiDirectorPlan
 import com.example.core.model.AnimationBlueprintPayload
 import com.example.core.model.AspectRatioPreset
+import com.example.data.remote.CloudEcosystemRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import com.example.core.model.AudioMixConfig
 import com.example.core.model.BlendModeType
 import com.example.core.model.ClipTransform
@@ -534,5 +538,16 @@ class KairoCoreTests {
         assertTrue("Expected adjustment layer for ${r34Fx.name}", fxLayer != null)
         assertEquals(500L, fxLayer!!.startTimeMs)
         assertTrue(fxLayer.effects.any { it.type == EffectType.CHROMATIC_ABERRATION })
+    }
+
+    @Test
+    fun `offline auth and cloud repositories never crash when firebase is unconfigured`() = runBlocking {
+        val offlineAuth = KairoAuthManager(auth = null)
+        assertEquals(null, offlineAuth.currentUser())
+        assertEquals(null, offlineAuth.observeUser().first())
+
+        val offlineCloud = CloudEcosystemRepository(db = null, auth = null)
+        val res = offlineCloud.ensureProfileInitialized("Kairo User", null)
+        assertTrue(res.isFailure)
     }
 }

@@ -16,23 +16,27 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 class CloudEcosystemRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth?,
 ) {
-    private fun requireUid(): String =
-        auth.currentUser?.uid ?: throw IllegalStateException("Google Sign-In required for cloud operations.")
+    private fun requireDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Cloud services unavailable without Firebase configuration.")
 
-    private fun <T> safeQueryFlow(path: String, query: Query, mapper: (List<DocumentSnapshot>) -> List<T>): Flow<List<T>> = flow {
+    private fun requireUid(): String =
+        auth?.currentUser?.uid ?: throw IllegalStateException("Google Sign-In required for cloud operations.")
+
+    private fun <T> safeQueryFlow(path: String, queryProvider: (FirebaseFirestore) -> Query, mapper: (List<DocumentSnapshot>) -> List<T>): Flow<List<T>> = flow {
         requireUid()
+        val firestore = requireDb()
         emitAll(
-            query.snapshots()
+            queryProvider(firestore).snapshots()
                 .map { snap -> mapper(snap.documents) }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<com.google.firebase.firestore.FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser != null) {
+                    if (auth?.currentUser != null) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -44,9 +48,10 @@ class CloudEcosystemRepository(
 
     fun observeProfile(uid: String): Flow<CloudCreatorProfile?> = flow {
         requireUid()
+        val firestore = requireDb()
         val path = "creator_profiles/$uid"
         emitAll(
-            db.collection("creator_profiles").document(uid)
+            firestore.collection("creator_profiles").document(uid)
                 .snapshots()
                 .map { snap -> snap.toObject(CloudCreatorProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error ->
@@ -54,17 +59,18 @@ class CloudEcosystemRepository(
                         .filterIsInstance<com.google.firebase.firestore.FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser != null) handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    if (auth?.currentUser != null) handleFirestoreError(fsErr ?: error, OperationType.GET, path)
                     throw error
                 }
         )
     }
 
     suspend fun ensureProfileInitialized(displayName: String, email: String?): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
         val path = "creator_profiles/$uid"
         return try {
-            val docRef = db.document(path)
+            val docRef = firestore.document(path)
             val snap = docRef.get().await()
             if (!snap.exists()) {
                 val safeHandle = (email?.substringBefore("@") ?: "kairo_creator")
@@ -96,13 +102,14 @@ class CloudEcosystemRepository(
     }
 
     suspend fun updateProfile(displayName: String, handle: String, bio: String, profilePublic: Boolean): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
         val path = "creator_profiles/$uid"
         return try {
             val cleanName = displayName.trim().take(40)
             val cleanHandle = handle.trim().take(28)
             require(cleanName.isNotBlank()) { "Display name cannot be empty" }
-            db.document(path).update(
+            firestore.document(path).update(
                 mapOf(
                     "displayName" to cleanName,
                     "handle" to if (cleanHandle.startsWith("@")) cleanHandle else "@$cleanHandle",
@@ -123,17 +130,20 @@ class CloudEcosystemRepository(
     fun observeNotifications(uid: String): Flow<List<CloudNotificationItem>> =
         safeQueryFlow(
             "users/$uid/notifications",
-            db.collection("users").document(uid).collection("notifications")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(40),
+            { firestore ->
+                firestore.collection("users").document(uid).collection("notifications")
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(40)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudNotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
 
     suspend fun pushNotification(uid: String, type: String, title: String, body: String, route: String = ""): Result<Unit> {
-        val currentUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val currentUid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         if (currentUid != uid) return Result.failure(IllegalStateException("Cross-user notification blocked"))
-        val ref = db.collection("users").document(uid).collection("notifications").document()
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("users").document(uid).collection("notifications").document()
         return try {
             ref.set(
                 mapOf(
@@ -159,7 +169,7 @@ class CloudEcosystemRepository(
         val path = "users/$uid/notifications/$notifId"
         return try {
             requireUid()
-            db.document(path).update("readFlag", true).await()
+            requireDb().document(path).update("readFlag", true).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -172,8 +182,10 @@ class CloudEcosystemRepository(
     fun observeSyncedProjects(uid: String): Flow<List<CloudSyncedProject>> =
         safeQueryFlow(
             "users/$uid/synced_projects",
-            db.collection("users").document(uid).collection("synced_projects")
-                .orderBy("updatedAt", Query.Direction.DESCENDING),
+            { firestore ->
+                firestore.collection("users").document(uid).collection("synced_projects")
+                    .orderBy("updatedAt", Query.Direction.DESCENDING)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudSyncedProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -187,8 +199,9 @@ class CloudEcosystemRepository(
         revision: Long,
         timelineJson: String,
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("users").document(uid).collection("synced_projects").document(localProjectId)
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("users").document(uid).collection("synced_projects").document(localProjectId)
         return try {
             val existing = ref.get().await()
             if (existing.exists()) {
@@ -233,7 +246,7 @@ class CloudEcosystemRepository(
     fun observePosts(): Flow<List<CloudCommunityPost>> =
         safeQueryFlow(
             "posts",
-            db.collection("posts").orderBy("createdAt", Query.Direction.DESCENDING).limit(50),
+            { firestore -> firestore.collection("posts").orderBy("createdAt", Query.Direction.DESCENDING).limit(50) },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudCommunityPost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -241,7 +254,7 @@ class CloudEcosystemRepository(
     fun observeBookmarks(uid: String): Flow<Set<String>> =
         safeQueryFlow(
             "users/$uid/bookmarks",
-            db.collection("users").document(uid).collection("bookmarks"),
+            { firestore -> firestore.collection("users").document(uid).collection("bookmarks") },
         ) { docs -> docs.map { it.id } }
             .map { it.toSet() }
 
@@ -256,8 +269,9 @@ class CloudEcosystemRepository(
         recipeSummary: String,
         challengeTag: String,
     ): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("posts").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("posts").document()
         return try {
             require(title.trim().length in 2..90) { "Post title must be 2–90 characters" }
             ref.set(
@@ -290,9 +304,10 @@ class CloudEcosystemRepository(
     }
 
     suspend fun toggleReaction(postId: String, authorUid: String): Result<Boolean> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val reactionRef = db.collection("posts").document(postId).collection("reactions").document(uid)
-        val postRef = db.collection("posts").document(postId)
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val reactionRef = firestore.collection("posts").document(postId).collection("reactions").document(uid)
+        val postRef = firestore.collection("posts").document(postId)
         return try {
             val snap = reactionRef.get().await()
             val likedNow = if (snap.exists()) {
@@ -320,8 +335,9 @@ class CloudEcosystemRepository(
     }
 
     suspend fun toggleBookmark(postId: String, title: String): Result<Boolean> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("users").document(uid).collection("bookmarks").document(postId)
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("users").document(uid).collection("bookmarks").document(postId)
         return try {
             val snap = ref.get().await()
             if (snap.exists()) {
@@ -342,14 +358,17 @@ class CloudEcosystemRepository(
     fun observePostComments(postId: String): Flow<List<CloudPostComment>> =
         safeQueryFlow(
             "posts/$postId/comments",
-            db.collection("posts").document(postId).collection("comments").orderBy("createdAt", Query.Direction.ASCENDING),
+            { firestore ->
+                firestore.collection("posts").document(postId).collection("comments").orderBy("createdAt", Query.Direction.ASCENDING)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudPostComment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
 
     suspend fun addComment(postId: String, authorName: String, body: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("posts").document(postId).collection("comments").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("posts").document(postId).collection("comments").document()
         return try {
             val clean = body.trim()
             require(clean.isNotEmpty()) { "Comment cannot be empty" }
@@ -362,7 +381,7 @@ class CloudEcosystemRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                 )
             ).await()
-            db.collection("posts").document(postId).update(
+            firestore.collection("posts").document(postId).update(
                 mapOf("commentCount" to FieldValue.increment(1L), "updatedAt" to FieldValue.serverTimestamp())
             ).await()
             Result.success(Unit)
@@ -375,8 +394,9 @@ class CloudEcosystemRepository(
     }
 
     suspend fun submitReport(targetType: String, targetId: String, reason: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("reports").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("reports").document()
         return try {
             ref.set(
                 mapOf(
@@ -402,7 +422,7 @@ class CloudEcosystemRepository(
     fun observeTemplates(): Flow<List<CloudTemplateListing>> =
         safeQueryFlow(
             "templates",
-            db.collection("templates").orderBy("createdAt", Query.Direction.DESCENDING).limit(50),
+            { firestore -> firestore.collection("templates").orderBy("createdAt", Query.Direction.DESCENDING).limit(50) },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudTemplateListing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -416,8 +436,9 @@ class CloudEcosystemRepository(
         payloadJson: String,
         previewSummary: String,
     ): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("templates").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("templates").document()
         return try {
             require(title.trim().length in 2..80) { "Template title must be 2–80 chars" }
             ref.set(
@@ -454,7 +475,7 @@ class CloudEcosystemRepository(
         val path = "templates/$templateId"
         return try {
             requireUid()
-            db.document(path).update(
+            requireDb().document(path).update(
                 mapOf("downloadCount" to FieldValue.increment(1L), "updatedAt" to FieldValue.serverTimestamp())
             ).await()
             Result.success(Unit)
@@ -469,17 +490,20 @@ class CloudEcosystemRepository(
     fun observeTemplateReviews(templateId: String): Flow<List<CloudTemplateReview>> =
         safeQueryFlow(
             "templates/$templateId/reviews",
-            db.collection("templates").document(templateId).collection("reviews")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(30),
+            { firestore ->
+                firestore.collection("templates").document(templateId).collection("reviews")
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(30)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudTemplateReview::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
 
     suspend fun rateTemplate(templateId: String, authorName: String, stars: Int, comment: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val reviewRef = db.collection("templates").document(templateId).collection("reviews").document(uid)
-        val templateRef = db.collection("templates").document(templateId)
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val reviewRef = firestore.collection("templates").document(templateId).collection("reviews").document(uid)
+        val templateRef = firestore.collection("templates").document(templateId)
         return try {
             val safeStars = stars.coerceIn(1, 5).toLong()
             val prev = reviewRef.get().await()
@@ -521,14 +545,15 @@ class CloudEcosystemRepository(
     fun observeMyTeams(uid: String): Flow<List<CloudTeam>> =
         safeQueryFlow(
             "teams",
-            db.collection("teams").whereArrayContains("memberUids", uid),
+            { firestore -> firestore.collection("teams").whereArrayContains("memberUids", uid) },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudTeam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
 
     suspend fun createTeam(name: String, description: String): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("teams").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("teams").document()
         return try {
             require(name.trim().length in 2..60) { "Team name must be 2–60 characters" }
             ref.set(
@@ -553,7 +578,8 @@ class CloudEcosystemRepository(
     }
 
     suspend fun addTeamMemberByUid(team: CloudTeam, targetUid: String, role: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
         val myRole = team.memberRoles[uid] ?: "VIEWER"
         if (myRole != "OWNER" && myRole != "ADMIN") {
             return Result.failure(IllegalStateException("Only Owner or Admin can assign roles."))
@@ -564,7 +590,7 @@ class CloudEcosystemRepository(
             require(cleanUid.isNotBlank()) { "Member UID required" }
             val nextUids = (team.memberUids + cleanUid).distinct()
             val nextRoles = team.memberRoles.toMutableMap().apply { put(cleanUid, role) }
-            db.document(path).update(
+            firestore.document(path).update(
                 mapOf(
                     "memberUids" to nextUids,
                     "memberRoles" to nextRoles,
@@ -583,8 +609,10 @@ class CloudEcosystemRepository(
     fun observeTeamProjects(teamId: String, uid: String): Flow<List<CloudTeamSharedProject>> =
         safeQueryFlow(
             "teams/$teamId/shared_projects",
-            db.collection("teams").document(teamId).collection("shared_projects")
-                .whereArrayContains("memberUids", uid),
+            { firestore ->
+                firestore.collection("teams").document(teamId).collection("shared_projects")
+                    .whereArrayContains("memberUids", uid)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudTeamSharedProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -597,8 +625,9 @@ class CloudEcosystemRepository(
         expectedRevision: Long,
         authorName: String,
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("teams").document(team.id).collection("shared_projects").document(localProjectId)
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("teams").document(team.id).collection("shared_projects").document(localProjectId)
         return try {
             val existing = ref.get().await()
             if (existing.exists()) {
@@ -633,12 +662,12 @@ class CloudEcosystemRepository(
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 ).await()
-                db.collection("teams").document(team.id).update(
+                firestore.collection("teams").document(team.id).update(
                     mapOf("sharedProjectCount" to FieldValue.increment(1L), "updatedAt" to FieldValue.serverTimestamp())
                 ).await()
             }
             // Also create a version snapshot automatically
-            val snapRef = db.collection("teams").document(team.id).collection("snapshots").document()
+            val snapRef = firestore.collection("teams").document(team.id).collection("snapshots").document()
             snapRef.set(
                 mapOf(
                     "projectId" to localProjectId,
@@ -663,8 +692,10 @@ class CloudEcosystemRepository(
     fun observeTeamTimelineComments(teamId: String, uid: String): Flow<List<CloudTimelineComment>> =
         safeQueryFlow(
             "teams/$teamId/timeline_comments",
-            db.collection("teams").document(teamId).collection("timeline_comments")
-                .whereArrayContains("memberUids", uid),
+            { firestore ->
+                firestore.collection("teams").document(teamId).collection("timeline_comments")
+                    .whereArrayContains("memberUids", uid)
+            },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudTimelineComment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -676,8 +707,9 @@ class CloudEcosystemRepository(
         body: String,
         authorName: String,
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("teams").document(team.id).collection("timeline_comments").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("teams").document(team.id).collection("timeline_comments").document()
         return try {
             ref.set(
                 mapOf(
@@ -705,7 +737,7 @@ class CloudEcosystemRepository(
         val path = "teams/$teamId/shared_projects/$projectId"
         return try {
             requireUid()
-            db.document(path).update(
+            requireDb().document(path).update(
                 mapOf("approvalStatus" to status, "updatedAt" to FieldValue.serverTimestamp())
             ).await()
             Result.success(Unit)
@@ -722,7 +754,7 @@ class CloudEcosystemRepository(
     fun observeCloudPlugins(): Flow<List<CloudPluginPackage>> =
         safeQueryFlow(
             "plugins",
-            db.collection("plugins").orderBy("createdAt", Query.Direction.DESCENDING).limit(40),
+            { firestore -> firestore.collection("plugins").orderBy("createdAt", Query.Direction.DESCENDING).limit(40) },
         ) { docs ->
             docs.mapNotNull { it.toObject(CloudPluginPackage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
         }
@@ -737,8 +769,9 @@ class CloudEcosystemRepository(
         capabilitiesCsv: String,
         manifestJson: String,
     ): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val ref = db.collection("plugins").document()
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val ref = firestore.collection("plugins").document()
         return try {
             ref.set(
                 mapOf(
@@ -770,14 +803,15 @@ class CloudEcosystemRepository(
     // --- Account Deletion Cleanup ---
 
     suspend fun deleteUserCloudRecords(uid: String) {
+        val firestore = db ?: return
         runCatching {
-            val synced = db.collection("users").document(uid).collection("synced_projects").get().await()
+            val synced = firestore.collection("users").document(uid).collection("synced_projects").get().await()
             synced.documents.forEach { it.reference.delete().await() }
-            val notifs = db.collection("users").document(uid).collection("notifications").get().await()
+            val notifs = firestore.collection("users").document(uid).collection("notifications").get().await()
             notifs.documents.forEach { it.reference.delete().await() }
-            val bookmarks = db.collection("users").document(uid).collection("bookmarks").get().await()
+            val bookmarks = firestore.collection("users").document(uid).collection("bookmarks").get().await()
             bookmarks.documents.forEach { it.reference.delete().await() }
-            db.collection("creator_profiles").document(uid).delete().await()
+            firestore.collection("creator_profiles").document(uid).delete().await()
         }
     }
 }
