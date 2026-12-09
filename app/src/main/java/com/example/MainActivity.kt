@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,13 +36,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val darkTheme = when (prefs.themeMode) {
-                ThemeMode.DARK_GRAPHITE -> true
-                ThemeMode.LIGHT_MIST -> false
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
+            // CapCut Dual Mode (ThemeMode.SYSTEM / LIGHT_MIST): Crisp light Home hub, obsidian dark Editor.
+            val hubDarkTheme = prefs.themeMode == ThemeMode.DARK_GRAPHITE
 
-            KairoTheme(darkTheme = darkTheme) {
+            KairoTheme(darkTheme = hubDarkTheme) {
                 KairoAppShell(
                     container = appContainer,
                     mainViewModel = mainViewModel,

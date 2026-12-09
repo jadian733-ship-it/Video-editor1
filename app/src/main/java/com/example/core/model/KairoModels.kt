@@ -224,6 +224,8 @@ data class AudioMixConfig(
     val delayMix: Float = 0f,
     val reverbMix: Float = 0f,
     val limiterEnabled: Boolean = true,
+    val voiceIsolated: Boolean = false,
+    val voiceEffectName: String = "Original",
 )
 
 @Serializable
@@ -331,6 +333,8 @@ data class TimelineProjectDocument(
     val loopStartMs: Long = 0L,
     val loopEndMs: Long = 0L,
     val soloEffectId: String? = null,
+    val canvasStyleName: String = "Obsidian",
+    val canvasColorHex: Long = 0xFF14161B,
     val tracks: List<TimelineTrack> = defaultTracks(),
     val clips: List<TimelineClip> = emptyList(),
     val markers: List<TimelineMarker> = emptyList(),
@@ -407,9 +411,9 @@ enum class OrientationPolicy(val label: String) {
 }
 
 enum class ThemeMode(val label: String) {
-    DARK_GRAPHITE("Graphite Dark"),
-    LIGHT_MIST("Light Mist"),
-    SYSTEM("Match System"),
+    DARK_GRAPHITE("Kairo Dark"),
+    LIGHT_MIST("Kairo Light"),
+    SYSTEM("Kairo Dual (Auto)"),
 }
 
 enum class TrackHeightTier(val label: String, val heightDp: Int) {

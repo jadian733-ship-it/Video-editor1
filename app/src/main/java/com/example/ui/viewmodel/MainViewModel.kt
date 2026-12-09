@@ -108,6 +108,135 @@ class MainViewModel(
         }
     }
 
+    fun createProjectWithMedia(
+        title: String,
+        uris: List<Uri>,
+        ratio: AspectRatioPreset = AspectRatioPreset.RATIO_9_16,
+        fps: Int = 30,
+        isAmv: Boolean = false,
+        onCreated: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            var workingDoc = container.localProjectRepository.createProject(title, ratio, fps, isAmv)
+            uris.forEach { uri ->
+                val result = container.mediaAnalyzer.importMediaUri(workingDoc.projectId, uri, null)
+                val asset = result.asset
+                val assetType = com.example.core.model.TrackType.valueOf(asset.mediaType)
+                val desiredTrackType = if (assetType == com.example.core.model.TrackType.IMAGE) {
+                    com.example.core.model.TrackType.VIDEO
+                } else {
+                    assetType
+                }
+                val targetTrack = workingDoc.tracks.firstOrNull { it.type == desiredTrackType && !it.locked }?.id
+                    ?: "track_v1"
+                workingDoc = com.example.core.timeline.TimelineEngine.addClip(
+                    doc = workingDoc,
+                    trackId = targetTrack,
+                    title = asset.displayName,
+                    mediaUri = asset.uriString,
+                    mediaType = assetType,
+                    durationMs = asset.durationMs,
+                )
+            }
+            if (uris.isNotEmpty()) {
+                container.localProjectRepository.saveDocument(workingDoc)
+            }
+            onCreated(workingDoc.projectId)
+        }
+    }
+
+    fun createProjectFromCustomPicker(
+        title: String,
+        uris: List<Uri>,
+        existingAssets: List<MediaAssetEntity> = emptyList(),
+        sfxPresets: List<com.example.media.SfxPreset> = emptyList(),
+        ratio: AspectRatioPreset = AspectRatioPreset.RATIO_9_16,
+        fps: Int = 30,
+        isAmv: Boolean = false,
+        onCreated: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            var workingDoc = container.localProjectRepository.createProject(title, ratio, fps, isAmv)
+            val assetDao = container.database.mediaAssetDao()
+
+            existingAssets.forEach { srcAsset ->
+                val clonedAsset = if (srcAsset.projectId == workingDoc.projectId) {
+                    srcAsset
+                } else {
+                    srcAsset.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        projectId = workingDoc.projectId,
+                        importedAt = System.currentTimeMillis(),
+                    ).also { assetDao.upsert(it) }
+                }
+                val assetType = runCatching { com.example.core.model.TrackType.valueOf(clonedAsset.mediaType) }
+                    .getOrDefault(com.example.core.model.TrackType.VIDEO)
+                val desiredType = if (assetType == com.example.core.model.TrackType.IMAGE) {
+                    com.example.core.model.TrackType.VIDEO
+                } else {
+                    assetType
+                }
+                val targetTrack = workingDoc.tracks.firstOrNull { it.type == desiredType && !it.locked }?.id
+                    ?: "track_v1"
+                workingDoc = com.example.core.timeline.TimelineEngine.addClip(
+                    doc = workingDoc,
+                    trackId = targetTrack,
+                    title = clonedAsset.displayName,
+                    mediaUri = clonedAsset.uriString,
+                    mediaType = assetType,
+                    durationMs = clonedAsset.durationMs,
+                )
+            }
+
+            uris.forEach { uri ->
+                val result = container.mediaAnalyzer.importMediaUri(workingDoc.projectId, uri, null)
+                val asset = result.asset
+                val assetType = com.example.core.model.TrackType.valueOf(asset.mediaType)
+                val desiredType = if (assetType == com.example.core.model.TrackType.IMAGE) {
+                    com.example.core.model.TrackType.VIDEO
+                } else {
+                    assetType
+                }
+                val targetTrack = workingDoc.tracks.firstOrNull { it.type == desiredType && !it.locked }?.id
+                    ?: "track_v1"
+                workingDoc = com.example.core.timeline.TimelineEngine.addClip(
+                    doc = workingDoc,
+                    trackId = targetTrack,
+                    title = asset.displayName,
+                    mediaUri = asset.uriString,
+                    mediaType = assetType,
+                    durationMs = asset.durationMs,
+                )
+            }
+
+            sfxPresets.forEach { preset ->
+                val wavUri = com.example.media.SfxSynthesizer.generateWav(container.appContext, workingDoc.projectId, preset)
+                val result = container.mediaAnalyzer.importMediaUri(
+                    workingDoc.projectId,
+                    wavUri,
+                    com.example.core.model.TrackType.AUDIO,
+                    folderName = "SFX",
+                )
+                val audioTrack = workingDoc.tracks.firstOrNull {
+                    it.type == com.example.core.model.TrackType.AUDIO && !it.locked
+                }?.id ?: "track_a1"
+                workingDoc = com.example.core.timeline.TimelineEngine.addClip(
+                    doc = workingDoc,
+                    trackId = audioTrack,
+                    title = preset.displayName,
+                    mediaUri = result.asset.uriString,
+                    mediaType = com.example.core.model.TrackType.AUDIO,
+                    durationMs = result.asset.durationMs,
+                )
+            }
+
+            if (uris.isNotEmpty() || existingAssets.isNotEmpty() || sfxPresets.isNotEmpty()) {
+                container.localProjectRepository.saveDocument(workingDoc)
+            }
+            onCreated(workingDoc.projectId)
+        }
+    }
+
     fun importTemplateIntoLocalProject(
         title: String,
         payloadJson: String,

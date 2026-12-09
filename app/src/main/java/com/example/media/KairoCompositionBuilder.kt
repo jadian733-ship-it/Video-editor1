@@ -141,9 +141,9 @@ class KairoCompositionBuilder(private val context: Context) {
             primaryEditedItems.add(itemBuilder.build())
         }
 
-        // If user only has text clips or audio without video, synthesize a crisp graphite canvas image so preview & export stay 100% functional
+        // If user only has text clips or audio without video, synthesize a crisp canvas image matching project Canvas styling
         if (primaryEditedItems.isEmpty() && (textClips.isNotEmpty() || audioClips.isNotEmpty())) {
-            val blankUri = ensureGraphiteCanvasImage(doc.projectId, targetWidth, targetHeight)
+            val blankUri = ensureGraphiteCanvasImage(doc.projectId, targetWidth, targetHeight, doc.canvasColorHex)
             val durationMs = doc.totalDurationMs.coerceIn(1_000L, 60_000L)
             val canvasEffects = mutableListOf<androidx.media3.common.Effect>()
             textClips.firstOrNull()?.textConfig?.let { cfg ->
@@ -207,13 +207,13 @@ class KairoCompositionBuilder(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun ensureGraphiteCanvasImage(projectId: String, width: Int, height: Int): String {
+    private fun ensureGraphiteCanvasImage(projectId: String, width: Int, height: Int, colorHex: Long): String {
         val dir = File(context.cacheDir, "canvas").apply { mkdirs() }
-        val file = File(dir, "canvas_${projectId}_${width}x${height}.png")
+        val file = File(dir, "canvas_${projectId}_${width}x${height}_${colorHex.toString(16)}.png")
         if (!file.exists()) {
             val bmp = Bitmap.createBitmap(width.coerceIn(320, 1280), height.coerceIn(180, 720), Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            canvas.drawColor(Color.rgb(20, 22, 27))
+            canvas.drawColor(colorHex.toInt())
             FileOutputStream(file).use { out ->
                 bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
             }

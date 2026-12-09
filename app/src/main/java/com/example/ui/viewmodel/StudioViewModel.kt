@@ -338,8 +338,9 @@ class StudioViewModel(
                     dupName = result.duplicateOfName
                 }
                 val assetType = TrackType.valueOf(asset.mediaType)
-                val targetTrack = workingDoc.tracks.firstOrNull { it.type == assetType && !it.locked }?.id
-                    ?: workingDoc.tracks.firstOrNull { !it.locked }?.id
+                val desiredType = if (assetType == TrackType.IMAGE) TrackType.VIDEO else assetType
+                val targetTrack = workingDoc.tracks.firstOrNull { it.type == desiredType && !it.locked }?.id
+                    ?: workingDoc.tracks.firstOrNull { it.type == TrackType.VIDEO && !it.locked }?.id
                     ?: "track_v1"
 
                 workingDoc = TimelineEngine.addClip(
@@ -1214,6 +1215,252 @@ class StudioViewModel(
         viewModelScope.launch {
             container.localProjectRepository.clearFinishedExports()
             _uiState.value = _uiState.value.copy(statusNotice = "Cleared finished export history")
+        }
+    }
+
+    // --- CapCut Signature Features (Beat Highlight, Captions, Voice FX, Retouch, Canvas, Cover) ---
+
+    fun toggleBeatAtPlayhead(): Boolean {
+        val (next, added) = TimelineEngine.toggleBeatMarkerAt(_uiState.value.document, _uiState.value.playheadMs)
+        commitDocument(next, rebuildMedia = false, actionLabel = if (added) "Add Beat" else "Delete Beat")
+        _uiState.value = _uiState.value.copy(
+            statusNotice = if (added) "Beat marker added at ${_uiState.value.playheadMs}ms" else "Removed beat marker at playhead",
+        )
+        return added
+    }
+
+    fun detectAudioBeats(sensitivity: Float = 0.55f) {
+        val doc = _uiState.value.document
+        val selectedAudio = doc.clips.firstOrNull {
+            it.id in _uiState.value.selectedClipIds && (it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO)
+        } ?: doc.clips.firstOrNull { it.mediaType == TrackType.AUDIO }
+            ?: doc.clips.firstOrNull()
+
+        val matchedAsset = selectedAudio?.mediaUri?.let { uri -> assets.value.firstOrNull { it.uriString == uri } }
+        val waveform = matchedAsset?.waveformJson?.let { raw ->
+            runCatching { json.decodeFromString<List<Float>>(raw) }.getOrNull()
+        }.orEmpty()
+
+        val detected = if (waveform.size >= 4) {
+            val rawBeats = container.mediaAnalyzer.detectBeatsFromWaveform(
+                scaledWaveform = waveform,
+                durationMs = selectedAudio?.durationMs ?: doc.totalDurationMs,
+                sensitivity = sensitivity,
+            )
+            val offset = selectedAudio?.startTimeMs ?: 0L
+            rawBeats.map { it + offset }
+        } else {
+            val stepMs = (60_000.0 / doc.bpm.coerceIn(60f, 220f)).toLong()
+                .let { base -> (base * (1.25f - sensitivity * 0.55f)).toLong().coerceIn(240L, 950L) }
+            val maxBeats = ((doc.totalDurationMs / stepMs).toInt()).coerceIn(4, 36)
+            (0 until maxBeats).map { it * stepMs }
+        }
+
+        val next = TimelineEngine.replaceBeatMarkers(doc, detected)
+        commitDocument(next, rebuildMedia = false, actionLabel = "Auto Beat Match")
+        _uiState.value = _uiState.value.copy(statusNotice = "Detected ${detected.size} beat points across timeline")
+    }
+
+    fun clearAllBeatMarkers() {
+        commitDocument(TimelineEngine.clearAllBeatMarkers(_uiState.value.document), rebuildMedia = false, actionLabel = "Clear Beats")
+        _uiState.value = _uiState.value.copy(statusNotice = "Cleared all beat markers")
+    }
+
+    fun autoCutToBeats(addBeatFlash: Boolean = true) {
+        val next = TimelineEngine.autoCutAndFlashToBeats(_uiState.value.document, addBeatFlash = addBeatFlash)
+        commitDocument(next, actionLabel = "Auto-Cut to Beats")
+        _uiState.value = _uiState.value.copy(statusNotice = if (addBeatFlash) "Synced cuts + beat flashes to markers" else "Synced cuts to beat markers")
+    }
+
+    fun generateBatchCaptions(script: String, presetName: String, wordByWord: Boolean) {
+        val lines = script.split(Regex("[\\r\\n]+|(?<=[.!?])\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf("KAIRO STUDIO", "AUTO CAPTION", "BEAT SYNC") }
+        val next = TimelineEngine.generateTimedCaptions(
+            doc = _uiState.value.document,
+            rawLines = lines,
+            startMs = _uiState.value.playheadMs,
+            presetName = presetName,
+            wordByWord = wordByWord,
+        )
+        commitDocument(next, actionLabel = "Auto Captions")
+        _uiState.value = _uiState.value.copy(statusNotice = "Generated ${lines.size} timed caption block(s)")
+    }
+
+    fun toggleVoiceIsolation(enabled: Boolean) {
+        val clip = _uiState.value.primarySelectedClip
+            ?: _uiState.value.document.clips.firstOrNull { it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO }
+            ?: return
+        commitDocument(TimelineEngine.applyVoiceIsolation(_uiState.value.document, clip.id, enabled), actionLabel = "Voice Isolation")
+        _uiState.value = _uiState.value.copy(
+            statusNotice = if (enabled) "Voice isolation active on ${clip.title}" else "Voice isolation disabled",
+        )
+    }
+
+    fun applyVoiceEffect(effectName: String) {
+        val clip = _uiState.value.primarySelectedClip
+            ?: _uiState.value.document.clips.firstOrNull { it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO }
+            ?: return
+        commitDocument(TimelineEngine.applyVoiceEffect(_uiState.value.document, clip.id, effectName), actionLabel = "Voice FX $effectName")
+        _uiState.value = _uiState.value.copy(statusNotice = "Applied '$effectName' voice filter to ${clip.title}")
+    }
+
+    fun applyRetouchAndEnhance(
+        skinSmooth: Float,
+        clarity: Float,
+        warmGlow: Float,
+        motionBlur: Float,
+        stabilizeCrop: Float,
+    ) {
+        val clip = _uiState.value.primarySelectedClip
+            ?: _uiState.value.document.clips.firstOrNull { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.OVERLAY }
+            ?: return
+        commitDocument(
+            TimelineEngine.applyRetouchAndEnhance(_uiState.value.document, clip.id, skinSmooth, clarity, warmGlow, motionBlur, stabilizeCrop),
+            actionLabel = "Retouch & Enhance",
+        )
+        _uiState.value = _uiState.value.copy(statusNotice = "Applied Retouch, Clarity & Stabilization to ${clip.title}")
+    }
+
+    fun toggleChromaKeyCutout(enabled: Boolean, similarity: Float = 0.62f) {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        if (enabled) {
+            addOrUpdateEffect(EffectNode(type = EffectType.CHROMA_KEY, intensity = 0.85f, paramA = similarity.coerceIn(0.1f, 0.95f), paramB = 0.35f))
+            _uiState.value = _uiState.value.copy(statusNotice = "Chroma Key cutout enabled on ${clip.title}")
+        } else {
+            val chromaId = clip.effects.firstOrNull { it.type == EffectType.CHROMA_KEY }?.id ?: return
+            removeEffect(chromaId)
+            _uiState.value = _uiState.value.copy(statusNotice = "Removed Chroma Key cutout")
+        }
+    }
+
+    fun updateCanvasBackground(styleName: String, colorHex: Long) {
+        val doc = _uiState.value.document
+        commitDocument(
+            doc.copy(canvasStyleName = styleName, canvasColorHex = colorHex, revision = doc.revision + 1),
+            actionLabel = "Canvas $styleName",
+        )
+        _uiState.value = _uiState.value.copy(statusNotice = "Canvas backdrop set to $styleName")
+    }
+
+    fun saveProjectCover(title: String, subtitle: String, tintColorHex: Long) {
+        val doc = _uiState.value.document
+        val cleanTitle = title.trim().ifBlank { doc.title }.take(60)
+        viewModelScope.launch {
+            val coverFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val coversDir = File(container.appContext.filesDir, "covers").apply { mkdirs() }
+                val outFile = File(coversDir, "${doc.projectId}_cover.jpg")
+                val bmp = android.graphics.Bitmap.createBitmap(540, 960, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bmp)
+                canvas.drawColor((0xFF101319L).toInt())
+
+                val firstThumbPath = assets.value.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+                if (firstThumbPath != null && File(firstThumbPath).exists()) {
+                    val decoded = android.graphics.BitmapFactory.decodeFile(firstThumbPath)
+                    if (decoded != null) {
+                        val destRect = android.graphics.Rect(0, 0, bmp.width, bmp.height)
+                        canvas.drawBitmap(decoded, null, destRect, null)
+                        decoded.recycle()
+                    }
+                }
+
+                val tintPaint = android.graphics.Paint().apply {
+                    color = tintColorHex.toInt()
+                    alpha = 115
+                }
+                canvas.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), tintPaint)
+
+                val scrimPaint = android.graphics.Paint().apply {
+                    shader = android.graphics.LinearGradient(
+                        0f,
+                        bmp.height * 0.45f,
+                        0f,
+                        bmp.height.toFloat(),
+                        android.graphics.Color.TRANSPARENT,
+                        0xEB07090C.toInt(),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRect(0f, bmp.height * 0.4f, bmp.width.toFloat(), bmp.height.toFloat(), scrimPaint)
+
+                val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                    textSize = 52f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+                canvas.drawText(cleanTitle.take(18), 36f, bmp.height - 135f, titlePaint)
+
+                if (subtitle.isNotBlank()) {
+                    val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xFF00E5FF.toInt()
+                        textSize = 28f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    }
+                    canvas.drawText(subtitle.trim().take(28), 36f, bmp.height - 86f, subPaint)
+                }
+
+                java.io.FileOutputStream(outFile).use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                }
+                bmp.recycle()
+                outFile
+            }
+            val updatedDoc = doc.copy(title = cleanTitle, revision = doc.revision + 1)
+            container.localProjectRepository.saveDocument(updatedDoc)
+            container.localProjectRepository.updateProjectThumbnail(doc.projectId, coverFile.absolutePath, cleanTitle)
+            _uiState.value = _uiState.value.copy(
+                document = updatedDoc,
+                statusNotice = "Saved project cover for '$cleanTitle'",
+            )
+        }
+    }
+
+    fun insertFromCustomPicker(
+        uris: List<Uri>,
+        existingAssets: List<MediaAssetEntity>,
+        sfxPresets: List<SfxPreset>,
+        asOverlay: Boolean = false,
+    ) {
+        if (existingAssets.isNotEmpty()) {
+            val docId = _uiState.value.document.projectId
+            viewModelScope.launch {
+                val assetDao = container.database.mediaAssetDao()
+                var workingDoc = _uiState.value.document
+                existingAssets.forEach { src ->
+                    val targetAsset = if (src.projectId == docId) {
+                        src
+                    } else {
+                        src.copy(
+                            id = UUID.randomUUID().toString(),
+                            projectId = docId,
+                            importedAt = System.currentTimeMillis(),
+                        ).also { assetDao.upsert(it) }
+                    }
+                    val assetType = runCatching { TrackType.valueOf(targetAsset.mediaType) }.getOrDefault(TrackType.VIDEO)
+                    val desiredType = if (asOverlay) TrackType.OVERLAY else if (assetType == TrackType.IMAGE) TrackType.VIDEO else assetType
+                    val targetTrack = workingDoc.tracks.firstOrNull { it.type == desiredType && !it.locked }?.id
+                        ?: workingDoc.tracks.firstOrNull { !it.locked }?.id ?: "track_v1"
+                    workingDoc = TimelineEngine.addClip(
+                        doc = workingDoc,
+                        trackId = targetTrack,
+                        title = targetAsset.displayName,
+                        mediaUri = targetAsset.uriString,
+                        mediaType = if (asOverlay) TrackType.OVERLAY else assetType,
+                        durationMs = targetAsset.durationMs,
+                        atTimeMs = _uiState.value.playheadMs,
+                    )
+                }
+                commitDocument(workingDoc, actionLabel = "Insert Library Clips")
+                workingDoc.clips.lastOrNull()?.let { selectClip(it.id) }
+                _uiState.value = _uiState.value.copy(statusNotice = "Added ${existingAssets.size} library item(s)")
+            }
+        }
+        if (uris.isNotEmpty()) {
+            importMultipleMedia(uris, if (asOverlay) TrackType.OVERLAY else null)
+        }
+        sfxPresets.forEach { preset ->
+            synthesizeAndInsertSfx(preset)
         }
     }
 

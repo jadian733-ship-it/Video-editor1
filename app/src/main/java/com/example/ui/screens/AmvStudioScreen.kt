@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
+import com.example.core.model.KeyframeProperty
 import com.example.core.model.RenderDoctorReport
 import com.example.core.model.RenderDoctorSeverity
 import com.example.core.model.StudioWorkspace
@@ -88,10 +93,13 @@ import com.example.ui.components.PaletteCommand
 import com.example.ui.theme.LocalKairoColors
 import com.example.ui.viewmodel.StudioViewModel
 
+import kotlinx.serialization.json.Json
+
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmvStudioScreen(
     viewModel: StudioViewModel,
+    allAssets: List<MediaAssetEntity> = emptyList(),
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
@@ -119,11 +127,21 @@ fun AmvStudioScreen(
     var renameTrackTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var relinkTargetAssetId by remember { mutableStateOf<String?>(null) }
 
+    var customPickerRequest by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    var showBeatHighlightSheet by remember { mutableStateOf(false) }
+    var showAutoCaptionsSheet by remember { mutableStateOf(false) }
+    var showVoiceFxSheet by remember { mutableStateOf(false) }
+    var showCoverMakerSheet by remember { mutableStateOf(false) }
+
     BackHandler {
-        if (showInspectorSheet) {
-            showInspectorSheet = false
-        } else {
-            onNavigateBack()
+        when {
+            customPickerRequest != null -> customPickerRequest = null
+            showBeatHighlightSheet -> showBeatHighlightSheet = false
+            showAutoCaptionsSheet -> showAutoCaptionsSheet = false
+            showVoiceFxSheet -> showVoiceFxSheet = false
+            showCoverMakerSheet -> showCoverMakerSheet = false
+            showInspectorSheet -> showInspectorSheet = false
+            else -> onNavigateBack()
         }
     }
 
@@ -166,11 +184,11 @@ fun AmvStudioScreen(
 
     val launchVisualImport = {
         relinkTargetAssetId = null
-        multiVisualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        customPickerRequest = 0 to false
     }
     val launchAudioImport = {
         relinkTargetAssetId = null
-        audioPicker.launch(arrayOf("audio/*"))
+        customPickerRequest = 2 to false
     }
     val launchRelinkForAsset: (MediaAssetEntity) -> Unit = { asset ->
         relinkTargetAssetId = asset.id
@@ -241,7 +259,8 @@ fun AmvStudioScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(kairoColors.editorBg)
+            .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         // Calm AMV Studio Top Bar
         Surface(
@@ -341,6 +360,16 @@ fun AmvStudioScreen(
             onToggleSafeMargins = viewModel::toggleSafeMargins,
             onImportVideoClick = launchVisualImport,
             stageHeight = 176.dp,
+            canUndo = state.canUndo,
+            canRedo = state.canRedo,
+            hasSelectedClip = state.primarySelectedClip != null,
+            onUndo = { viewModel.undo() },
+            onRedo = { viewModel.redo() },
+            onAddKeyframeClick = {
+                state.primarySelectedClip?.let { clip ->
+                    viewModel.addKeyframeAtPlayhead(KeyframeProperty.SCALE, clip.transform.scaleX)
+                }
+            },
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
 
@@ -380,10 +409,28 @@ fun AmvStudioScreen(
                             Text("Song")
                         }
                         OutlinedButton(
-                            onClick = { viewModel.addBeatMarkerAtPlayhead("Drop") },
+                            onClick = { viewModel.toggleBeatAtPlayhead() },
                             modifier = Modifier.testTag("amv_pin_beat_button"),
                         ) {
                             Text("Pin Beat")
+                        }
+                        OutlinedButton(
+                            onClick = { showBeatHighlightSheet = true },
+                            modifier = Modifier.testTag("amv_beat_highlight_button"),
+                        ) {
+                            Text("Beat Deck")
+                        }
+                        OutlinedButton(
+                            onClick = { showVoiceFxSheet = true },
+                            modifier = Modifier.testTag("amv_voice_fx_button"),
+                        ) {
+                            Text("Voice FX")
+                        }
+                        OutlinedButton(
+                            onClick = { showAutoCaptionsSheet = true },
+                            modifier = Modifier.testTag("amv_captions_button"),
+                        ) {
+                            Text("Captions")
                         }
                     }
                 }
@@ -411,7 +458,7 @@ fun AmvStudioScreen(
                         }
 
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("AMV Hero", "Flash Bullet", "Ramp Out").forEach { ramp ->
+                            listOf("Montage", "Hero", "Bullet", "Jump Cut", "Flash In", "Flash Out").forEach { ramp ->
                                 FilterChip(
                                     selected = false,
                                     onClick = { viewModel.applySpeedRamp(ramp) },
@@ -459,17 +506,28 @@ fun AmvStudioScreen(
             onDeleteMarker = viewModel::deleteMarker,
             onDeleteTrack = viewModel::deleteTrack,
             onClearSoloMute = viewModel::clearAllSoloAndMute,
+            onImportMediaClick = launchVisualImport,
+            onImportAudioClick = launchAudioImport,
+            onAddTextClick = { showAutoCaptionsSheet = true },
+            onOpenCoverDialog = { showCoverMakerSheet = true },
+            onOpenKairoOrb = { showBeatDeck = !showBeatDeck },
+            onOpenTransitionForClip = { clipId ->
+                viewModel.selectClip(clipId)
+                viewModel.selectWorkspace(StudioWorkspace.EFFECTS)
+                showInspectorSheet = true
+            },
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp),
         )
 
         // Pinned Bottom Workstation Dock
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, kairoColors.borderSubtle),
+            color = kairoColors.editorBg,
+            border = BorderStroke(1.dp, kairoColors.editorBorder),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -790,6 +848,81 @@ fun AmvStudioScreen(
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    customPickerRequest?.let { (initialTab, asOverlay) ->
+        val mergedAssets = remember(allAssets, assets) {
+            (assets + allAssets).distinctBy { it.uriString }
+        }
+        KairoCustomMediaPickerSheet(
+            title = if (asOverlay) "Add AMV Overlay" else "Add AMV Clips & Audio",
+            initialTab = initialTab,
+            allowMultiple = true,
+            libraryAssets = mergedAssets,
+            onConfirmSelection = { result ->
+                viewModel.insertFromCustomPicker(
+                    uris = result.uris,
+                    existingAssets = result.existingAssets,
+                    sfxPresets = result.sfxPresets,
+                    asOverlay = asOverlay,
+                )
+            },
+            onDismiss = { customPickerRequest = null },
+        )
+    }
+
+    if (showBeatHighlightSheet) {
+        CapCutBeatHighlightSheet(
+            document = state.document,
+            assets = assets,
+            playheadMs = state.playheadMs,
+            onSeekMs = viewModel::setPlayheadMs,
+            onToggleBeatAtPlayhead = { viewModel.toggleBeatAtPlayhead() },
+            onDetectBeats = viewModel::detectAudioBeats,
+            onClearAllBeats = viewModel::clearAllBeatMarkers,
+            onAutoCutToBeats = viewModel::autoCutToBeats,
+            onDismiss = { showBeatHighlightSheet = false },
+        )
+    }
+
+    if (showAutoCaptionsSheet) {
+        CapCutAutoCaptionsSheet(
+            onGenerateCaptions = viewModel::generateBatchCaptions,
+            onDismiss = { showAutoCaptionsSheet = false },
+        )
+    }
+
+    if (showVoiceFxSheet) {
+        val targetClip = state.primarySelectedClip
+            ?: state.document.clips.firstOrNull { it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO }
+        val jsonParser = remember { Json { ignoreUnknownKeys = true } }
+        val clipWaveform = remember(targetClip?.mediaUri, assets) {
+            val raw = targetClip?.mediaUri?.let { uri -> assets.firstOrNull { it.uriString == uri }?.waveformJson }
+            if (raw != null) runCatching { jsonParser.decodeFromString<List<Float>>(raw) }.getOrNull().orEmpty() else emptyList()
+        }
+        CapCutVoiceAndAudioFxSheet(
+            clip = targetClip,
+            waveform = clipWaveform,
+            onUpdateAudioMix = viewModel::updateAudioMix,
+            onToggleVoiceIsolation = viewModel::toggleVoiceIsolation,
+            onApplyVoiceEffect = viewModel::applyVoiceEffect,
+            onNormalise = viewModel::normaliseSelectedAudio,
+            onOpenBeatHighlight = { showBeatHighlightSheet = true },
+            onDismiss = { showVoiceFxSheet = false },
+        )
+    }
+
+    if (showCoverMakerSheet) {
+        val coverThumbPath = remember(assets) {
+            assets.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+        }
+        CapCutCoverMakerSheet(
+            projectTitle = state.document.title,
+            aspectRatio = state.document.aspectRatio,
+            coverThumbPath = coverThumbPath,
+            onSaveCover = viewModel::saveProjectCover,
+            onDismiss = { showCoverMakerSheet = false },
         )
     }
 }

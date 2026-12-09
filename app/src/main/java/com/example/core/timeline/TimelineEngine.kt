@@ -217,18 +217,36 @@ object TimelineEngine {
         val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
         if (isTrackLocked(doc, target.trackId)) return doc
         val points = when (presetName) {
-            "AMV Hero" -> listOf(
+            "Montage", "AMV Hero" -> listOf(
                 SpeedRampPoint(0f, 1.8f),
                 SpeedRampPoint(0.35f, 0.35f),
                 SpeedRampPoint(0.75f, 0.45f),
                 SpeedRampPoint(1f, 2.2f),
             )
-            "Flash Bullet" -> listOf(
+            "Hero" -> listOf(
+                SpeedRampPoint(0f, 1.4f),
+                SpeedRampPoint(0.28f, 3.0f),
+                SpeedRampPoint(0.55f, 0.35f),
+                SpeedRampPoint(0.85f, 0.45f),
+                SpeedRampPoint(1f, 1.8f),
+            )
+            "Bullet", "Flash Bullet" -> listOf(
                 SpeedRampPoint(0f, 2.4f),
                 SpeedRampPoint(0.5f, 0.25f),
                 SpeedRampPoint(1f, 2.0f),
             )
-            "Ramp Out" -> listOf(
+            "Jump Cut" -> listOf(
+                SpeedRampPoint(0f, 1.0f),
+                SpeedRampPoint(0.32f, 2.8f),
+                SpeedRampPoint(0.65f, 0.55f),
+                SpeedRampPoint(1f, 2.5f),
+            )
+            "Flash In" -> listOf(
+                SpeedRampPoint(0f, 3.2f),
+                SpeedRampPoint(0.35f, 1.0f),
+                SpeedRampPoint(1f, 1.0f),
+            )
+            "Flash Out", "Ramp Out" -> listOf(
                 SpeedRampPoint(0f, 1.0f),
                 SpeedRampPoint(0.7f, 1.8f),
                 SpeedRampPoint(1f, 0.4f),
@@ -1063,6 +1081,229 @@ object TimelineEngine {
             else -> target.effects
         }
         return replaceClip(doc, target.copy(effects = nodes, effectsBypassed = false))
+    }
+
+    fun toggleBeatMarkerAt(
+        doc: TimelineProjectDocument,
+        timeMs: Long,
+        toleranceMs: Long = 220L,
+        label: String = "Beat",
+    ): Pair<TimelineProjectDocument, Boolean> {
+        val existing = doc.markers.firstOrNull { it.isBeatMarker && abs(it.timeMs - timeMs) <= toleranceMs }
+        return if (existing != null) {
+            deleteMarker(doc, existing.id) to false
+        } else {
+            val newMarker = TimelineMarker(
+                timeMs = timeMs.coerceAtLeast(0L),
+                label = label,
+                isBeatMarker = true,
+                accentColorHex = 0xFFFACC15,
+            )
+            val next = doc.copy(markers = (doc.markers + newMarker).sortedBy { it.timeMs }, revision = doc.revision + 1)
+            next to true
+        }
+    }
+
+    fun replaceBeatMarkers(
+        doc: TimelineProjectDocument,
+        timestampsMs: List<Long>,
+        accentColorHex: Long = 0xFFFACC15,
+    ): TimelineProjectDocument {
+        val nonBeat = doc.markers.filterNot { it.isBeatMarker }
+        val newBeats = timestampsMs.distinct().sorted().mapIndexed { idx, ts ->
+            TimelineMarker(
+                timeMs = ts.coerceAtLeast(0L),
+                label = "B${idx + 1}",
+                isBeatMarker = true,
+                accentColorHex = accentColorHex,
+            )
+        }
+        return doc.copy(markers = (nonBeat + newBeats).sortedBy { it.timeMs }, revision = doc.revision + 1)
+    }
+
+    fun clearAllBeatMarkers(doc: TimelineProjectDocument): TimelineProjectDocument =
+        doc.copy(markers = doc.markers.filterNot { it.isBeatMarker }, revision = doc.revision + 1)
+
+    fun autoCutAndFlashToBeats(
+        doc: TimelineProjectDocument,
+        addBeatFlash: Boolean = true,
+        trackId: String = "track_v1",
+    ): TimelineProjectDocument {
+        if (isTrackLocked(doc, trackId)) return doc
+        val beats = doc.markers.filter { it.isBeatMarker }.map { it.timeMs }.distinct().sorted()
+        var working = doc
+        // First split any video clips on target track at beat timestamps so single long clips auto-cut to beats
+        beats.forEach { beatMs ->
+            val spanningClip = working.clips.firstOrNull { clip ->
+                clip.trackId == trackId &&
+                    beatMs >= clip.startTimeMs + MIN_CLIP_DURATION_MS &&
+                    beatMs <= clip.startTimeMs + clip.durationMs - MIN_CLIP_DURATION_MS
+            }
+            if (spanningClip != null) {
+                working = splitClipAt(working, spanningClip.id, beatMs)
+            }
+        }
+        val next = autoAlignClipsToBeatGrid(working, trackId)
+        if (!addBeatFlash) return next
+        val nextClips = next.clips.mapIndexed { idx, clip ->
+            if (clip.trackId != trackId) clip
+            else {
+                val hasFlash = clip.effects.any { it.type == EffectType.FLASH || it.type == EffectType.IMPACT_FRAME }
+                val flashNode = if (hasFlash) clip.effects else clip.effects + EffectNode(
+                    type = if (idx % 2 == 0) EffectType.FLASH else EffectType.ANIME_SHAKE,
+                    intensity = 0.55f,
+                )
+                clip.copy(
+                    effects = flashNode,
+                    transitionInName = if (idx > 0 && clip.transitionInName == "None") "Flash Cut" else clip.transitionInName,
+                    transitionInMs = if (idx > 0 && clip.transitionInMs == 0L) 220L else clip.transitionInMs,
+                )
+            }
+        }
+        return next.copy(clips = nextClips, revision = next.revision + 1)
+    }
+
+    fun applyVoiceIsolation(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        enabled: Boolean,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val m = target.audioMix
+        val nextMix = if (enabled) {
+            m.copy(
+                voiceIsolated = true,
+                eq60HzDb = -12f,
+                eq250HzDb = -4f,
+                eq1kHzDb = 3.5f,
+                eq4kHzDb = 5f,
+                eq12kHzDb = 1.5f,
+                noiseGateThreshold = 0.08f,
+                limiterEnabled = true,
+            )
+        } else {
+            m.copy(
+                voiceIsolated = false,
+                eq60HzDb = 0f,
+                eq250HzDb = 0f,
+                eq1kHzDb = 0f,
+                eq4kHzDb = 0f,
+                eq12kHzDb = 0f,
+                noiseGateThreshold = 0.02f,
+            )
+        }
+        return replaceClip(doc, target.copy(audioMix = nextMix))
+    }
+
+    fun applyVoiceEffect(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        effectName: String,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val m = target.audioMix
+        val nextMix = when (effectName) {
+            "Deep" -> m.copy(voiceEffectName = effectName, eq60HzDb = 7f, eq250HzDb = 4.5f, eq1kHzDb = -1.5f, eq4kHzDb = -4f, eq12kHzDb = -5f, reverbMix = 0.12f, limiterEnabled = true)
+            "High" -> m.copy(voiceEffectName = effectName, eq60HzDb = -8f, eq250HzDb = -3f, eq1kHzDb = 3f, eq4kHzDb = 6f, eq12kHzDb = 6.5f, limiterEnabled = true)
+            "Robot" -> m.copy(voiceEffectName = effectName, eq60HzDb = -6f, eq250HzDb = 2f, eq1kHzDb = 6f, eq4kHzDb = 4f, eq12kHzDb = -3f, delayMix = 0.45f, reverbMix = 0.15f, limiterEnabled = true)
+            "Megaphone" -> m.copy(voiceEffectName = effectName, eq60HzDb = -12f, eq250HzDb = -6f, eq1kHzDb = 7f, eq4kHzDb = 5.5f, eq12kHzDb = -6f, delayMix = 0.12f, limiterEnabled = true)
+            "Echo Hall" -> m.copy(voiceEffectName = effectName, eq60HzDb = 1f, eq250HzDb = 0f, eq1kHzDb = 1.5f, eq4kHzDb = 2.5f, eq12kHzDb = 3f, delayMix = 0.48f, reverbMix = 0.65f, limiterEnabled = true)
+            "Lo-Fi Radio" -> m.copy(voiceEffectName = effectName, eq60HzDb = -9f, eq250HzDb = 2.5f, eq1kHzDb = 3f, eq4kHzDb = -4f, eq12kHzDb = -8f, noiseGateThreshold = 0.04f, reverbMix = 0.18f)
+            else -> m.copy(voiceEffectName = "Original", eq60HzDb = 0f, eq250HzDb = 0f, eq1kHzDb = 0f, eq4kHzDb = 0f, eq12kHzDb = 0f, delayMix = 0f, reverbMix = 0f)
+        }
+        val nextSpeed = if (target.mediaType == TrackType.AUDIO) {
+            when (effectName) {
+                "Deep" -> 0.85f
+                "High" -> 1.25f
+                else -> 1f
+            }
+        } else {
+            target.speed
+        }
+        return replaceClip(doc, target.copy(audioMix = nextMix, speed = nextSpeed))
+    }
+
+    fun generateTimedCaptions(
+        doc: TimelineProjectDocument,
+        rawLines: List<String>,
+        startMs: Long = 0L,
+        presetName: String = "Bold Subtitle",
+        wordByWord: Boolean = true,
+    ): TimelineProjectDocument {
+        val cleanLines = rawLines.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanLines.isEmpty()) return doc
+        val textTrack = doc.tracks.firstOrNull { it.type == TrackType.TEXT && !it.locked }?.id
+            ?: return doc
+        var cursorMs = startMs.coerceAtLeast(0L)
+        var working = doc
+        cleanLines.forEach { line ->
+            val wordCount = line.split(Regex("\\s+")).size.coerceAtLeast(1)
+            val durMs = (900L + wordCount * 360L).coerceIn(1_200L, 4_500L)
+            val cfg = TextLayerConfig(
+                text = line,
+                animationPreset = presetName,
+                wordByWordCaptions = wordByWord,
+                verticalPosition = "LOWER_THIRD",
+                fontSizeSp = if (presetName == "Manga Impact") 40f else 32f,
+                accentColorHex = if (presetName == "Neon Karaoke") 0xFF00E5FF else 0xFF8B5CF6,
+            )
+            working = addClip(
+                doc = working,
+                trackId = textTrack,
+                title = line.take(22),
+                mediaUri = null,
+                mediaType = TrackType.TEXT,
+                durationMs = durMs,
+                atTimeMs = cursorMs,
+                textConfig = cfg,
+            )
+            cursorMs += durMs + 80L
+        }
+        return working
+    }
+
+    fun applyRetouchAndEnhance(
+        doc: TimelineProjectDocument,
+        clipId: String,
+        skinSmooth: Float,
+        clarity: Float,
+        warmGlow: Float,
+        motionBlur: Float,
+        stabilizeCrop: Float,
+    ): TimelineProjectDocument {
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        val updatedFx = target.effects
+            .filterNot { it.type in setOf(EffectType.DREAMY_SOFT, EffectType.SHARPEN, EffectType.SUNSET_WARM, EffectType.MOTION_BLUR) }
+            .toMutableList()
+        if (skinSmooth > 0.05f) updatedFx.add(EffectNode(type = EffectType.DREAMY_SOFT, intensity = skinSmooth.coerceIn(0f, 1f)))
+        if (clarity > 0.05f) updatedFx.add(EffectNode(type = EffectType.SHARPEN, intensity = clarity.coerceIn(0f, 1f)))
+        if (warmGlow > 0.05f) updatedFx.add(EffectNode(type = EffectType.SUNSET_WARM, intensity = warmGlow.coerceIn(0f, 1f)))
+        if (motionBlur > 0.05f) updatedFx.add(EffectNode(type = EffectType.MOTION_BLUR, intensity = motionBlur.coerceIn(0f, 1f)))
+
+        val safeStab = stabilizeCrop.coerceIn(0f, 1f)
+        val scaleBoost = 1f + safeStab * 0.14f
+        val nextTransform = if (safeStab > 0.02f) {
+            target.transform.copy(scaleX = maxOf(target.transform.scaleX, scaleBoost), scaleY = maxOf(target.transform.scaleY, scaleBoost))
+        } else {
+            target.transform
+        }
+        val nextGrade = if (skinSmooth > 0.1f || warmGlow > 0.1f) {
+            target.colourGrade.copy(
+                shadows = (warmGlow * 0.16f).coerceIn(-1f, 1f),
+                vibrance = (clarity * 0.18f).coerceIn(-1f, 1f),
+            )
+        } else {
+            target.colourGrade
+        }
+        return replaceClip(
+            doc,
+            target.copy(
+                effects = updatedFx,
+                transform = nextTransform,
+                colourGrade = nextGrade,
+                effectsBypassed = false,
+            ),
+        )
     }
 
     private fun isTrackLocked(doc: TimelineProjectDocument, trackId: String): Boolean =

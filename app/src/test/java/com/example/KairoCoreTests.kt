@@ -326,4 +326,86 @@ class KairoCoreTests {
         assertEquals("octocat" to "hello-world", GitHubReleasesUpdater.parseGitHubRepoInput("octocat/hello-world"))
         assertEquals(null, GitHubReleasesUpdater.parseGitHubRepoInput("invalid_single_token"))
     }
+
+    @Test
+    fun `capcut beat highlight, auto cut, voice fx, captions, retouch, and speed ramps`() {
+        var doc = TimelineProjectDocument(title = "CapCut Suite", bpm = 128f)
+        doc = TimelineEngine.addClip(doc, "track_v1", "Main Clip", "file:///main.mp4", TrackType.VIDEO, 6_000L, atTimeMs = 0L)
+        doc = TimelineEngine.addClip(doc, "track_a1", "BGM", "file:///bgm.wav", TrackType.AUDIO, 6_000L, atTimeMs = 0L)
+        val bgmId = doc.clips.first { it.trackId == "track_a1" }.id
+
+        // Toggle beat add & delete within tolerance
+        val (addedDoc, addedFlag) = TimelineEngine.toggleBeatMarkerAt(doc, 1_000L)
+        assertTrue(addedFlag)
+        assertEquals(1, addedDoc.markers.count { it.isBeatMarker })
+
+        val (removedDoc, removedFlag) = TimelineEngine.toggleBeatMarkerAt(addedDoc, 1_120L)
+        assertFalse(removedFlag)
+        assertEquals(0, removedDoc.markers.count { it.isBeatMarker })
+
+        // Replace beat markers & Auto-Cut with Flash FX
+        doc = TimelineEngine.replaceBeatMarkers(doc, listOf(1_500L, 3_000L, 4_500L))
+        assertEquals(3, doc.markers.count { it.isBeatMarker })
+        doc = TimelineEngine.autoCutAndFlashToBeats(doc, addBeatFlash = true)
+        val v1ClipsAfterCut = doc.clips.filter { it.trackId == "track_v1" }
+        assertTrue("Expected video clip to split along beat markers", v1ClipsAfterCut.size >= 3)
+        assertTrue(v1ClipsAfterCut.any { c -> c.effects.any { it.type == EffectType.FLASH } })
+
+        // Clear beat markers
+        val clearedDoc = TimelineEngine.clearAllBeatMarkers(doc)
+        assertEquals(0, clearedDoc.markers.count { it.isBeatMarker })
+
+        // Voice isolation & Voice FX filters
+        doc = TimelineEngine.applyVoiceIsolation(doc, bgmId, enabled = true)
+        var bgm = doc.clips.first { it.id == bgmId }
+        assertTrue(bgm.audioMix.voiceIsolated)
+        assertTrue(bgm.audioMix.eq4kHzDb > 0f)
+
+        doc = TimelineEngine.applyVoiceEffect(doc, bgmId, "Robot")
+        bgm = doc.clips.first { it.id == bgmId }
+        assertEquals("Robot", bgm.audioMix.voiceEffectName)
+        assertTrue(bgm.audioMix.delayMix > 0f)
+
+        doc = TimelineEngine.applyVoiceEffect(doc, bgmId, "Echo Hall")
+        assertTrue(doc.clips.first { it.id == bgmId }.audioMix.reverbMix >= 0.6f)
+
+        // Sequential non-overlapping Auto Captions
+        doc = TimelineEngine.generateTimedCaptions(
+            doc = doc,
+            rawLines = listOf("Line one", "Line two", "Line three"),
+            startMs = 0L,
+            presetName = "Neon Karaoke",
+            wordByWord = true,
+        )
+        val textClips = doc.clips.filter { it.mediaType == TrackType.TEXT }.sortedBy { it.startTimeMs }
+        assertEquals(3, textClips.size)
+        assertTrue(textClips[1].startTimeMs >= textClips[0].startTimeMs + textClips[0].durationMs)
+
+        // Retouch & Enhance + Stabilization zoom
+        doc = TimelineEngine.applyRetouchAndEnhance(
+            doc = doc,
+            clipId = v1ClipsAfterCut.first().id,
+            skinSmooth = 0.6f,
+            clarity = 0.5f,
+            warmGlow = 0.4f,
+            motionBlur = 0.35f,
+            stabilizeCrop = 0.5f,
+        )
+        val enhancedClip = doc.clips.first { it.id == v1ClipsAfterCut.first().id }
+        assertTrue(enhancedClip.effects.any { it.type == EffectType.DREAMY_SOFT })
+        assertTrue(enhancedClip.effects.any { it.type == EffectType.SHARPEN })
+        assertTrue(enhancedClip.effects.any { it.type == EffectType.SUNSET_WARM })
+        assertTrue(enhancedClip.effects.any { it.type == EffectType.MOTION_BLUR })
+        assertTrue(enhancedClip.transform.scaleX > 1.0f)
+
+        // CapCut Speed Ramp presets
+        doc = TimelineEngine.applySpeedRampPreset(doc, v1ClipsAfterCut.first().id, "Montage")
+        assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.size >= 4)
+        doc = TimelineEngine.applySpeedRampPreset(doc, v1ClipsAfterCut.first().id, "Hero")
+        assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.any { it.speedMultiplier <= 0.4f })
+        doc = TimelineEngine.applySpeedRampPreset(doc, v1ClipsAfterCut.first().id, "Jump Cut")
+        assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.any { it.speedMultiplier >= 2.8f })
+        doc = TimelineEngine.applySpeedRampPreset(doc, v1ClipsAfterCut.first().id, "Flash In")
+        assertTrue(doc.clips.first { it.id == v1ClipsAfterCut.first().id }.speedRamp.any { it.speedMultiplier >= 3.0f })
+    }
 }

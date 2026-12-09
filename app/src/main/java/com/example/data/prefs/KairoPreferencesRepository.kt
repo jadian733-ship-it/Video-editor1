@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.map
 private val Context.kairoDataStore: DataStore<Preferences> by preferencesDataStore(name = "kairo_prefs")
 
 data class KairoUserPreferences(
-    val themeMode: ThemeMode = ThemeMode.DARK_GRAPHITE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val orientationPolicy: OrientationPolicy = OrientationPolicy.AUTO,
     val workspaceDensity: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     val previewQuality: PreviewQualityTier = PreviewQualityTier.AUTO_ADAPTIVE,
@@ -74,7 +74,7 @@ class KairoPreferencesRepository(private val context: Context) {
 
     val preferences: Flow<KairoUserPreferences> = context.kairoDataStore.data.map { prefs ->
         KairoUserPreferences(
-            themeMode = safeEnum(prefs[Keys.THEME_MODE], ThemeMode.DARK_GRAPHITE),
+            themeMode = safeEnum(prefs[Keys.THEME_MODE], ThemeMode.SYSTEM),
             orientationPolicy = safeEnum(prefs[Keys.ORIENTATION_POLICY], OrientationPolicy.AUTO),
             workspaceDensity = safeEnum(prefs[Keys.WORKSPACE_DENSITY], WorkspaceDensityMode.STANDARD),
             previewQuality = safeEnum(prefs[Keys.PREVIEW_QUALITY], PreviewQualityTier.AUTO_ADAPTIVE),

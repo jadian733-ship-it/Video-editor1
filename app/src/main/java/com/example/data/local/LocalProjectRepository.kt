@@ -275,6 +275,25 @@ class LocalProjectRepository(
         logAction(projectId, "TIMELINE", "Rename Project", "Renamed project to '$clean'")
     }
 
+    suspend fun updateProjectThumbnail(projectId: String, thumbnailPath: String, titleOverride: String? = null) {
+        val existing = db.projectDao().getById(projectId) ?: return
+        val nextTitle = titleOverride?.trim()?.take(48)?.takeIf { it.isNotEmpty() } ?: existing.title
+        val doc = decodeDocument(existing.timelineJson)?.let {
+            if (nextTitle != existing.title) it.copy(title = nextTitle, revision = existing.revision + 1) else it
+        }
+        val nextJson = doc?.let { json.encodeToString(it) } ?: existing.timelineJson
+        db.projectDao().upsert(
+            existing.copy(
+                title = nextTitle,
+                thumbnailPath = thumbnailPath,
+                timelineJson = nextJson,
+                revision = doc?.revision ?: existing.revision,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        logAction(projectId, "TIMELINE", "Cover Updated", "Saved custom cover thumbnail")
+    }
+
     suspend fun moveProjectFolder(projectId: String, folderName: String) {
         val clean = folderName.trim().ifBlank { "Default" }.take(24)
         db.projectDao().updateFolder(projectId, clean, System.currentTimeMillis())

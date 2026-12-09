@@ -17,38 +17,40 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.VerticalSplit
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -60,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -89,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
+import com.example.core.model.KeyframeProperty
 import com.example.core.model.RenderDoctorReport
 import com.example.core.model.RenderDoctorSeverity
 import com.example.core.model.StudioWorkspace
@@ -103,10 +107,13 @@ import com.example.ui.components.PaletteCommand
 import com.example.ui.theme.LocalKairoColors
 import com.example.ui.viewmodel.StudioViewModel
 
+import kotlinx.serialization.json.Json
+
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioScreen(
     viewModel: StudioViewModel,
+    allAssets: List<MediaAssetEntity> = emptyList(),
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
@@ -136,11 +143,39 @@ fun StudioScreen(
     var renameTrackTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var relinkTargetAssetId by remember { mutableStateOf<String?>(null) }
 
+    var activeToolCategory by remember { mutableStateOf(CapCutToolCategory.ROOT) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var aiUhdEnabled by remember { mutableStateOf(false) }
+    var isFullscreenPreview by remember { mutableStateOf(false) }
+    var showKairoOrbSheet by remember { mutableStateOf(false) }
+    var showQuickTextDialog by remember { mutableStateOf(false) }
+    var quickTextWordByWord by remember { mutableStateOf(false) }
+
+    var customPickerRequest by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    var showBeatHighlightSheet by remember { mutableStateOf(false) }
+    var showAutoCaptionsSheet by remember { mutableStateOf(false) }
+    var showVoiceFxSheet by remember { mutableStateOf(false) }
+    var showRetouchSheet by remember { mutableStateOf(false) }
+    var showCoverMakerSheet by remember { mutableStateOf(false) }
+    var showCanvasRatioSheet by remember { mutableStateOf(false) }
+    var showTeleprompterSheet by remember { mutableStateOf(false) }
+
     BackHandler {
-        if (showInspectorSheet && !isExpandedWidth) {
-            showInspectorSheet = false
-        } else {
-            onNavigateBack()
+        when {
+            customPickerRequest != null -> customPickerRequest = null
+            showBeatHighlightSheet -> showBeatHighlightSheet = false
+            showAutoCaptionsSheet -> showAutoCaptionsSheet = false
+            showVoiceFxSheet -> showVoiceFxSheet = false
+            showRetouchSheet -> showRetouchSheet = false
+            showCoverMakerSheet -> showCoverMakerSheet = false
+            showCanvasRatioSheet -> showCanvasRatioSheet = false
+            showTeleprompterSheet -> showTeleprompterSheet = false
+            showExportSheet -> showExportSheet = false
+            showKairoOrbSheet -> showKairoOrbSheet = false
+            showInspectorSheet && !isExpandedWidth -> showInspectorSheet = false
+            isFullscreenPreview -> isFullscreenPreview = false
+            activeToolCategory != CapCutToolCategory.ROOT -> activeToolCategory = CapCutToolCategory.ROOT
+            else -> onNavigateBack()
         }
     }
 
@@ -202,11 +237,11 @@ fun StudioScreen(
 
     val launchVisualImport = {
         relinkTargetAssetId = null
-        multiVisualPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        customPickerRequest = 0 to false
     }
     val launchAudioImport = {
         relinkTargetAssetId = null
-        audioPickerLauncher.launch(arrayOf("audio/*"))
+        customPickerRequest = 2 to false
     }
     val launchRelinkForAsset: (MediaAssetEntity) -> Unit = { asset ->
         relinkTargetAssetId = asset.id
@@ -238,6 +273,13 @@ fun StudioScreen(
         val all = TrackHeightTier.entries
         val next = all[(all.indexOf(state.trackHeightTier) + 1) % all.size]
         viewModel.setTrackHeightTier(next)
+    }
+
+    val addKeyframeForSelected: () -> Unit = {
+        val clip = state.primarySelectedClip
+        if (clip != null) {
+            viewModel.addKeyframeAtPlayhead(KeyframeProperty.SCALE, clip.transform.scaleX)
+        }
     }
 
     LaunchedEffect(
@@ -295,8 +337,32 @@ fun StudioScreen(
                 PaletteCommand("studio_auto_balance", "Auto-Balance Clip Colour", "Studio • Colour", "Alt+C") {
                     viewModel.autoBalanceColourGrade()
                 },
-                PaletteCommand("studio_export", "Jump to Export & Render Queue", "Studio • Export", "Ctrl+E") {
-                    openWorkspaceInspector(StudioWorkspace.EXPORT)
+                PaletteCommand("studio_rename", "Rename Project", "Studio • Project", "R") {
+                    showRenameDialog = true
+                },
+                PaletteCommand("studio_cover_maker", "Project Cover Maker", "Studio • Project", "C") {
+                    showCoverMakerSheet = true
+                },
+                PaletteCommand("studio_beat_highlight", "Beat Highlight & Auto Match", "Studio • Audio", "Alt+M") {
+                    showBeatHighlightSheet = true
+                },
+                PaletteCommand("studio_auto_captions", "Auto Captions & TTS", "Studio • Text", "Alt+T") {
+                    showAutoCaptionsSheet = true
+                },
+                PaletteCommand("studio_voice_fx", "Voice FX & Noise Isolation", "Studio • Audio", "Alt+V") {
+                    showVoiceFxSheet = true
+                },
+                PaletteCommand("studio_retouch", "Retouch, Motion Blur & Cutout", "Studio • Effects", "Alt+R") {
+                    showRetouchSheet = true
+                },
+                PaletteCommand("studio_canvas_ratio", "Aspect Ratio & Canvas Fill", "Studio • Canvas", "Alt+A") {
+                    showCanvasRatioSheet = true
+                },
+                PaletteCommand("studio_teleprompter", "Teleprompter & Voice Record", "Studio • Audio", "Alt+P") {
+                    showTeleprompterSheet = true
+                },
+                PaletteCommand("studio_export", "Open Export Sheet", "Studio • Export", "Ctrl+E") {
+                    showExportSheet = true
                 },
             ),
         )
@@ -306,27 +372,26 @@ fun StudioScreen(
         onDispose { onRegisterPaletteCommands(emptyList()) }
     }
 
+    val kairoColors = LocalKairoColors.current
+
     if (state.isLoading) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+        Box(
+            modifier = Modifier.fillMaxSize().background(kairoColors.editorBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(color = kairoColors.kairoCyan)
         }
         return
     }
 
     val frameMs = (1000L / state.document.targetFps.coerceIn(24, 60)).coerceAtLeast(16L)
-    val kairoColors = LocalKairoColors.current
     val doctorReport = state.renderDoctorReport ?: RenderDoctorReport(scorePercent = 100, statusLabel = "Ready", estimatedSizeMb = 0L, issues = emptyList())
-    val doctorIssueCount = doctorReport.issues.size
-    val doctorTint = when {
-        doctorReport.issues.any { it.severity == RenderDoctorSeverity.CRITICAL } -> kairoColors.error
-        doctorReport.issues.any { it.severity == RenderDoctorSeverity.WARNING } -> kairoColors.warning
-        else -> MaterialTheme.colorScheme.secondary
-    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(kairoColors.editorBg)
+            .windowInsetsPadding(WindowInsets.statusBars)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -363,126 +428,18 @@ fun StudioScreen(
                 }
             },
     ) {
-        // Calm Studio Top Bar
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, kairoColors.borderSubtle),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_back_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Home")
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showRenameDialog = true }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("studio_rename_button"),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = state.document.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                Icons.Rounded.Edit,
-                                contentDescription = "Rename project",
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(
-                            text = "${state.document.aspectRatio.label} • r${state.document.revision} • Doctor ${doctorReport.scorePercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { viewModel.undo() },
-                        enabled = state.canUndo,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_undo_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
-                    }
-                    IconButton(
-                        onClick = { viewModel.redo() },
-                        enabled = state.canRedo,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_redo_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
-                    }
-                    IconButton(
-                        onClick = { showRestoreDialog = true },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_restore_points_button"),
-                    ) {
-                        Icon(Icons.Rounded.History, contentDescription = "Timeline edit history & restore points")
-                    }
-                    IconButton(
-                        onClick = { showDiagnosticsDialog = true },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_diagnostics_button"),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (doctorIssueCount > 0) {
-                                    Badge(containerColor = doctorTint) {
-                                        Text("$doctorIssueCount")
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                Icons.Rounded.HealthAndSafety,
-                                contentDescription = "Render Doctor diagnostics",
-                                tint = doctorTint,
-                            )
-                        }
-                    }
-                    if (isExpandedWidth) {
-                        IconButton(
-                            onClick = { showDesktopInspector = !showDesktopInspector },
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_toggle_inspector_button"),
-                        ) {
-                            Icon(
-                                Icons.Rounded.VerticalSplit,
-                                contentDescription = "Toggle inspector panel",
-                                tint = if (showDesktopInspector) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = { showTipsDialog = true },
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_tips_button"),
-                        ) {
-                            Icon(Icons.Rounded.HelpOutline, contentDescription = "Studio quick guide")
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenCommandPalette,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_command_palette_button"),
-                    ) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = "Command palette")
-                    }
-                }
-            }
-        }
+        // 1-to-1 CapCut Obsidian Top Editor Bar: X, Search, History, Doctor, 1080p/AI UHD v, Cyan Export
+        CapCutTopEditorBar(
+            resolutionLabel = state.exportSettings.resolution.label,
+            aiUhdEnabled = aiUhdEnabled,
+            doctorReport = doctorReport,
+            onCloseClick = onNavigateBack,
+            onSearchClick = onOpenCommandPalette,
+            onHistoryClick = { showRestoreDialog = true },
+            onDoctorClick = { showDiagnosticsDialog = true },
+            onResolutionPillClick = { showExportSheet = true },
+            onExportButtonClick = { showExportSheet = true },
+        )
 
         val renderInspector: @Composable () -> Unit = {
             StudioWorkspaceInspector(
@@ -582,12 +539,13 @@ fun StudioScreen(
         }
 
         if (isExpandedWidth) {
-            // Spacious Tablet / Foldable Split-Pane NLE Workstation
+            // Tablet / Foldable Split-Pane NLE Workstation
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(
@@ -611,7 +569,15 @@ fun StudioScreen(
                         onToggleProxy = viewModel::toggleProxyPreview,
                         onToggleSafeMargins = viewModel::toggleSafeMargins,
                         onImportVideoClick = launchVisualImport,
-                        stageHeight = 220.dp,
+                        stageHeight = 225.dp,
+                        isFullscreen = isFullscreenPreview,
+                        onToggleFullscreen = { isFullscreenPreview = !isFullscreenPreview },
+                        canUndo = state.canUndo,
+                        canRedo = state.canRedo,
+                        hasSelectedClip = state.primarySelectedClip != null,
+                        onUndo = { viewModel.undo() },
+                        onRedo = { viewModel.redo() },
+                        onAddKeyframeClick = addKeyframeForSelected,
                     )
 
                     MultiTrackTimelineView(
@@ -647,6 +613,18 @@ fun StudioScreen(
                         onDeleteMarker = viewModel::deleteMarker,
                         onDeleteTrack = viewModel::deleteTrack,
                         onClearSoloMute = viewModel::clearAllSoloAndMute,
+                        onImportMediaClick = launchVisualImport,
+                        onImportAudioClick = launchAudioImport,
+                        onAddTextClick = {
+                            quickTextWordByWord = false
+                            showQuickTextDialog = true
+                        },
+                        onOpenCoverDialog = { showCoverMakerSheet = true },
+                        onOpenKairoOrb = { showKairoOrbSheet = true },
+                        onOpenTransitionForClip = { clipId ->
+                            viewModel.selectClip(clipId)
+                            openWorkspaceInspector(StudioWorkspace.EFFECTS)
+                        },
                         modifier = Modifier.weight(1f),
                     )
 
@@ -660,7 +638,7 @@ fun StudioScreen(
                             viewModel.addAdjustmentLayerClip()
                             showDesktopInspector = true
                         },
-                        onOpenInspector = { showDesktopInspector = true },
+                        onOpenInspector = { showDesktopInspector = !showDesktopInspector },
                     )
                 }
 
@@ -668,8 +646,8 @@ fun StudioScreen(
                     Surface(
                         modifier = Modifier.width(370.dp).fillMaxHeight(),
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, kairoColors.borderSubtle),
+                        color = kairoColors.editorSurface,
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
@@ -689,7 +667,7 @@ fun StudioScreen(
                                     )
                                 }
                             }
-                            HorizontalDivider(color = kairoColors.borderSubtle)
+                            HorizontalDivider(color = kairoColors.editorBorder)
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = PaddingValues(12.dp),
@@ -702,7 +680,7 @@ fun StudioScreen(
                 }
             }
         } else {
-            // Spacious Mobile NLE Layout: Pinned Stage + Generous Multi-Track Center + Pinned Bottom Dock
+            // 1-to-1 CapCut Mobile Studio: Edge-to-Edge Preview + Transport + Multi-Track + Context Rail
             StudioViewport(
                 composition = composition,
                 document = state.document,
@@ -720,86 +698,112 @@ fun StudioScreen(
                 onToggleProxy = viewModel::toggleProxyPreview,
                 onToggleSafeMargins = viewModel::toggleSafeMargins,
                 onImportVideoClick = launchVisualImport,
-                stageHeight = 186.dp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                stageHeight = if (isFullscreenPreview) 430.dp else 232.dp,
+                isFullscreen = isFullscreenPreview,
+                onToggleFullscreen = { isFullscreenPreview = !isFullscreenPreview },
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                hasSelectedClip = state.primarySelectedClip != null,
+                onUndo = { viewModel.undo() },
+                onRedo = { viewModel.redo() },
+                onAddKeyframeClick = addKeyframeForSelected,
             )
 
-            MultiTrackTimelineView(
-                document = state.document,
-                assets = assets,
-                filmstripsByUri = filmstripsByUri,
-                playheadMs = state.playheadMs,
-                selectedClipIds = state.selectedClipIds,
-                selectedTrackId = state.selectedTrackId,
-                zoom = state.timelineZoom,
-                trackHeightTier = state.trackHeightTier,
-                showWaveforms = state.showWaveforms,
-                multiSelectMode = multiSelectMode,
-                onSeekMs = viewModel::setPlayheadMs,
-                onZoomChange = viewModel::setTimelineZoom,
-                onCycleTrackHeight = cycleTrackHeight,
-                onToggleWaveforms = viewModel::toggleWaveforms,
-                onToggleLoop = viewModel::toggleLoopPlayback,
-                onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
-                onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelectMode) },
-                onSelectTrack = viewModel::selectTrack,
-                onToggleTrackFlag = viewModel::toggleTrackFlag,
-                onMoveTrack = viewModel::moveTrack,
-                onAddTrack = viewModel::addTrack,
-                onRenameTrack = { id, name -> renameTrackTarget = id to name },
-                onTrimClip = viewModel::trimClipById,
-                onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
-                onToggleSnap = viewModel::toggleSnap,
-                onZoomFit = viewModel::zoomToFitTimeline,
-                onSplitAllTracks = viewModel::splitAllAtPlayhead,
-                onJumpMarker = viewModel::jumpToMarker,
-                onSnapPlayheadBeat = viewModel::snapPlayheadToNearestBeat,
-                onDeleteMarker = viewModel::deleteMarker,
-                onDeleteTrack = viewModel::deleteTrack,
-                onClearSoloMute = viewModel::clearAllSoloAndMute,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-
-            // Pinned Bottom Studio Workstation Dock
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, kairoColors.borderSubtle),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    StudioQuickActionBar(
-                        hasSelection = state.primarySelectedClip != null,
-                        onImportMedia = launchVisualImport,
-                        onSplit = viewModel::splitSelectedAtPlayhead,
-                        onDuplicate = viewModel::duplicateSelected,
-                        onDelete = { viewModel.deleteSelected() },
-                        onAddAdjustmentLayer = {
-                            viewModel.addAdjustmentLayerClip()
-                            showInspectorSheet = true
-                        },
-                        onOpenInspector = { showInspectorSheet = true },
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        StudioWorkspace.entries.forEach { ws ->
-                            FilterChip(
-                                selected = state.activeWorkspace == ws && showInspectorSheet,
-                                onClick = { openWorkspaceInspector(ws) },
-                                label = { Text(ws.label) },
-                                modifier = Modifier.testTag("workspace_tab_${ws.name}"),
-                            )
-                        }
-                    }
-                }
+            if (!isFullscreenPreview) {
+                MultiTrackTimelineView(
+                    document = state.document,
+                    assets = assets,
+                    filmstripsByUri = filmstripsByUri,
+                    playheadMs = state.playheadMs,
+                    selectedClipIds = state.selectedClipIds,
+                    selectedTrackId = state.selectedTrackId,
+                    zoom = state.timelineZoom,
+                    trackHeightTier = state.trackHeightTier,
+                    showWaveforms = state.showWaveforms,
+                    multiSelectMode = multiSelectMode,
+                    onSeekMs = viewModel::setPlayheadMs,
+                    onZoomChange = viewModel::setTimelineZoom,
+                    onCycleTrackHeight = cycleTrackHeight,
+                    onToggleWaveforms = viewModel::toggleWaveforms,
+                    onToggleLoop = viewModel::toggleLoopPlayback,
+                    onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
+                    onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelectMode) },
+                    onSelectTrack = viewModel::selectTrack,
+                    onToggleTrackFlag = viewModel::toggleTrackFlag,
+                    onMoveTrack = viewModel::moveTrack,
+                    onAddTrack = viewModel::addTrack,
+                    onRenameTrack = { id, name -> renameTrackTarget = id to name },
+                    onTrimClip = viewModel::trimClipById,
+                    onToggleMultiSelect = { multiSelectMode = !multiSelectMode },
+                    onToggleSnap = viewModel::toggleSnap,
+                    onZoomFit = viewModel::zoomToFitTimeline,
+                    onSplitAllTracks = viewModel::splitAllAtPlayhead,
+                    onJumpMarker = viewModel::jumpToMarker,
+                    onSnapPlayheadBeat = viewModel::snapPlayheadToNearestBeat,
+                    onDeleteMarker = viewModel::deleteMarker,
+                    onDeleteTrack = viewModel::deleteTrack,
+                    onClearSoloMute = viewModel::clearAllSoloAndMute,
+                    onImportMediaClick = launchVisualImport,
+                    onImportAudioClick = launchAudioImport,
+                    onAddTextClick = {
+                        quickTextWordByWord = false
+                        showQuickTextDialog = true
+                    },
+                    onOpenCoverDialog = { showCoverMakerSheet = true },
+                    onOpenKairoOrb = { showKairoOrbSheet = true },
+                    onOpenTransitionForClip = { clipId ->
+                        viewModel.selectClip(clipId)
+                        openWorkspaceInspector(StudioWorkspace.EFFECTS)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
+
+            CapCutContextBottomToolbar(
+                activeCategory = activeToolCategory,
+                hasSelection = state.primarySelectedClip != null,
+                effectsBypassed = state.primarySelectedClip?.effectsBypassed == true,
+                onCategoryChange = { activeToolCategory = it },
+                onOpenWorkspace = openWorkspaceInspector,
+                onSplit = viewModel::splitSelectedAtPlayhead,
+                onDelete = { viewModel.deleteSelected() },
+                onDuplicate = viewModel::duplicateSelected,
+                onFreezeFrame = viewModel::insertFreezeFrameSelected,
+                onToggleReverse = viewModel::toggleSelectedReverse,
+                onDetachAudio = viewModel::detachAudioFromSelected,
+                onReplaceMedia = launchReplaceSelectedMedia,
+                onImportVisual = {
+                    relinkTargetAssetId = null
+                    customPickerRequest = 0 to true
+                },
+                onImportAudio = launchAudioImport,
+                onAddTextClick = {
+                    quickTextWordByWord = false
+                    showQuickTextDialog = true
+                },
+                onAddCaptionsClick = { showAutoCaptionsSheet = true },
+                onAddAdjustmentLayer = {
+                    viewModel.addAdjustmentLayerClip()
+                    openWorkspaceInspector(StudioWorkspace.EFFECTS)
+                },
+                onToggleEffectsBypass = viewModel::toggleSelectedEffectsBypass,
+                onOpenSfxSynth = {
+                    relinkTargetAssetId = null
+                    customPickerRequest = 2 to false
+                },
+                onOpenVoiceover = { showTeleprompterSheet = true },
+                onAutoBeatSync = { viewModel.autoCutToBeats(addBeatFlash = true) },
+                onPinBeat = { viewModel.toggleBeatAtPlayhead() },
+                onOpenBeatHighlight = { showBeatHighlightSheet = true },
+                onOpenVoiceFx = { showVoiceFxSheet = true },
+                onOpenRetouchEnhance = { showRetouchSheet = true },
+                onOpenCanvasRatio = { showCanvasRatioSheet = true },
+                onOpenCoverMaker = { showCoverMakerSheet = true },
+                onOpenTeleprompter = { showTeleprompterSheet = true },
+                onOpenMaskCutout = { openWorkspaceInspector(StudioWorkspace.COMPOSITION) },
+            )
         }
 
         if (showInspectorSheet && !isExpandedWidth) {
@@ -807,10 +811,15 @@ fun StudioScreen(
             ModalBottomSheet(
                 onDismissRequest = { showInspectorSheet = false },
                 sheetState = sheetState,
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = kairoColors.editorSurface,
                 dragHandle = null,
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(bottom = 12.dp),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -823,10 +832,11 @@ fun StudioScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(18.dp))
                             Text(
                                 text = state.primarySelectedClip?.title ?: "Timeline Inspector",
                                 style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -835,7 +845,7 @@ fun StudioScreen(
                             onClick = { showInspectorSheet = false },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("close_inspector_sheet_button"),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close inspector")
+                            Icon(Icons.Rounded.Close, contentDescription = "Close inspector", tint = Color.White)
                         }
                     }
 
@@ -855,7 +865,7 @@ fun StudioScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = kairoColors.borderSubtle, modifier = Modifier.padding(top = 6.dp))
+                    HorizontalDivider(color = kairoColors.editorBorder, modifier = Modifier.padding(top = 6.dp))
 
                     LazyColumn(
                         modifier = Modifier
@@ -869,6 +879,274 @@ fun StudioScreen(
                 }
             }
         }
+    }
+
+    if (showExportSheet) {
+        CapCutExportBottomSheet(
+            document = state.document,
+            settings = state.exportSettings,
+            exportJobs = exportJobs,
+            renderDoctorReport = state.renderDoctorReport,
+            aiUhdEnabled = aiUhdEnabled,
+            onToggleAiUhd = { aiUhdEnabled = it },
+            onUpdateSettings = viewModel::updateExportSettings,
+            onStartExport = viewModel::startExport,
+            onCancelExport = onCancelExport,
+            onRunRenderDoctorFix = viewModel::runRenderDoctorFix,
+            onShowRenderDoctorDetails = {
+                showExportSheet = false
+                showDiagnosticsDialog = true
+            },
+            onToggleExampleCompare = {
+                viewModel.toggleSideBySideCompare()
+                showExportSheet = false
+            },
+            onDismiss = { showExportSheet = false },
+        )
+    }
+
+    if (showKairoOrbSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showKairoOrbSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = kairoColors.editorSurface,
+            dragHandle = null,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = kairoColors.kairoCyan)
+                        Text("Kairo Studio Quick Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    IconButton(onClick = { showKairoOrbSheet = false }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close quick actions", tint = Color.White)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = multiSelectMode,
+                        onClick = { multiSelectMode = !multiSelectMode },
+                        label = { Text("Multi-Select") },
+                        leadingIcon = { Icon(Icons.Rounded.SelectAll, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    )
+                    FilterChip(
+                        selected = state.document.loopEnabled,
+                        onClick = viewModel::toggleLoopPlayback,
+                        label = { Text("Loop Range") },
+                        leadingIcon = { Icon(Icons.Rounded.Loop, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    )
+                    FilterChip(
+                        selected = state.showSafeMargins,
+                        onClick = viewModel::toggleSafeMargins,
+                        label = { Text("Safe Grid") },
+                        leadingIcon = { Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                    )
+                    FilterChip(
+                        selected = state.document.sideBySideCompare,
+                        onClick = viewModel::toggleSideBySideCompare,
+                        label = { Text("Split Compare") },
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.autoAlignClipsToBeatGrid()
+                            showKairoOrbSheet = false
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Beat-Cut Sync", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.autoBalanceColourGrade()
+                            showKairoOrbSheet = false
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Auto Grade", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.normaliseSelectedAudio()
+                            showKairoOrbSheet = false
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = kairoColors.audioTeal, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Normalise -1dB", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.addAdjustmentLayerClip()
+                            showKairoOrbSheet = false
+                            openWorkspaceInspector(StudioWorkspace.EFFECTS)
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("+ Adj Shader", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showBeatHighlightSheet = true
+                        },
+                        label = { Text("Beat Highlight") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showVoiceFxSheet = true
+                        },
+                        label = { Text("Voice FX") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showRetouchSheet = true
+                        },
+                        label = { Text("Retouch & Cutout") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showAutoCaptionsSheet = true
+                        },
+                        label = { Text("Auto Captions") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showCoverMakerSheet = true
+                        },
+                        label = { Text("Cover Maker") },
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showDiagnosticsDialog = true
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.HealthAndSafety, contentDescription = null, tint = kairoColors.success, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Doctor ${doctorReport.scorePercent}%", color = Color.White)
+                    }
+                    Button(
+                        onClick = {
+                            showKairoOrbSheet = false
+                            openWorkspaceInspector(StudioWorkspace.EDIT)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("orb_open_full_inspector"),
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Full Inspector", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQuickTextDialog) {
+        var draftText by remember { mutableStateOf("") }
+        var chosenAnim by remember { mutableStateOf("Slide Up") }
+        AlertDialog(
+            onDismissRequest = { showQuickTextDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text(if (quickTextWordByWord) "Add Dynamic Captions" else "Add Text Overlay") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it },
+                        label = { Text("Enter text or lyrics") },
+                        placeholder = { Text("KAIRO AMV") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("quick_text_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Slide Up", "Typewriter", "Bounce", "Neon Glow", "Karaoke").forEach { preset ->
+                            FilterChip(
+                                selected = chosenAnim == preset,
+                                onClick = { chosenAnim = preset },
+                                label = { Text(preset) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Word-by-word captions", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = quickTextWordByWord, onCheckedChange = { quickTextWordByWord = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addTextOverlayClip(
+                            text = draftText.ifBlank { "KAIRO EDIT" },
+                            presetName = chosenAnim,
+                            wordByWord = quickTextWordByWord,
+                        )
+                        showQuickTextDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                    modifier = Modifier.testTag("confirm_quick_text_button"),
+                ) { Text("Add to Timeline", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickTextDialog = false }) { Text("Cancel", color = Color.White) }
+            },
+        )
     }
 
     if (showRestoreDialog) {
@@ -1013,9 +1291,9 @@ fun StudioScreen(
             title = { Text("KAIRO Studio Quick Guide") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("1. Tap any workspace pill (Edit, FX, Motion, Audio, Colour, Export) along the bottom dock to open the spacious inspector sheet.", style = MaterialTheme.typography.bodySmall)
-                    Text("2. Scrub directly on the sticky timecode ruler, set Loop In/Out points, or drag the icy-blue trim handles on any selected clip.", style = MaterialTheme.typography.bodySmall)
-                    Text("3. Add an Adjustment Layer in FX to grade or stack OpenGL shaders across every video clip underneath it.", style = MaterialTheme.typography.bodySmall)
+                    Text("1. Tap Edit, Audio, Text, Effects, or AMV Beat on the bottom rail to drill into contextual tools.", style = MaterialTheme.typography.bodySmall)
+                    Text("2. Drag the white trim handles on any selected clip or tap ⋈ seams between clips for transitions.", style = MaterialTheme.typography.bodySmall)
+                    Text("3. Tap the floating Kairo Orb on the lower-left timeline for instant Beat-Cut Sync, Auto Grade, and Safe Grid.", style = MaterialTheme.typography.bodySmall)
                     Text("4. Shortcuts: Space (Play), ←/→ (Frame), S (Split), Del (Delete), Ctrl+Z / Ctrl+Y (Undo/Redo).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -1027,7 +1305,7 @@ fun StudioScreen(
         var newTitle by remember(state.document.title) { mutableStateOf(state.document.title) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename Project") },
+            title = { Text("Project & Cover Title") },
             text = {
                 OutlinedTextField(
                     value = newTitle,
@@ -1068,6 +1346,112 @@ fun StudioScreen(
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    customPickerRequest?.let { (initialTab, asOverlay) ->
+        val mergedAssets = remember(allAssets, assets) {
+            (assets + allAssets).distinctBy { it.uriString }
+        }
+        KairoCustomMediaPickerSheet(
+            title = if (asOverlay) "Add Overlay Media" else "Add Clips & Audio",
+            initialTab = initialTab,
+            allowMultiple = true,
+            libraryAssets = mergedAssets,
+            onConfirmSelection = { result ->
+                viewModel.insertFromCustomPicker(
+                    uris = result.uris,
+                    existingAssets = result.existingAssets,
+                    sfxPresets = result.sfxPresets,
+                    asOverlay = asOverlay,
+                )
+            },
+            onDismiss = { customPickerRequest = null },
+        )
+    }
+
+    if (showBeatHighlightSheet) {
+        CapCutBeatHighlightSheet(
+            document = state.document,
+            assets = assets,
+            playheadMs = state.playheadMs,
+            onSeekMs = viewModel::setPlayheadMs,
+            onToggleBeatAtPlayhead = { viewModel.toggleBeatAtPlayhead() },
+            onDetectBeats = viewModel::detectAudioBeats,
+            onClearAllBeats = viewModel::clearAllBeatMarkers,
+            onAutoCutToBeats = viewModel::autoCutToBeats,
+            onDismiss = { showBeatHighlightSheet = false },
+        )
+    }
+
+    if (showAutoCaptionsSheet) {
+        CapCutAutoCaptionsSheet(
+            onGenerateCaptions = viewModel::generateBatchCaptions,
+            onDismiss = { showAutoCaptionsSheet = false },
+        )
+    }
+
+    if (showVoiceFxSheet) {
+        val targetClip = state.primarySelectedClip
+            ?: state.document.clips.firstOrNull { it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO }
+        val jsonParser = remember { Json { ignoreUnknownKeys = true } }
+        val clipWaveform = remember(targetClip?.mediaUri, assets) {
+            val raw = targetClip?.mediaUri?.let { uri -> assets.firstOrNull { it.uriString == uri }?.waveformJson }
+            if (raw != null) runCatching { jsonParser.decodeFromString<List<Float>>(raw) }.getOrNull().orEmpty() else emptyList()
+        }
+        CapCutVoiceAndAudioFxSheet(
+            clip = targetClip,
+            waveform = clipWaveform,
+            onUpdateAudioMix = viewModel::updateAudioMix,
+            onToggleVoiceIsolation = viewModel::toggleVoiceIsolation,
+            onApplyVoiceEffect = viewModel::applyVoiceEffect,
+            onNormalise = viewModel::normaliseSelectedAudio,
+            onOpenBeatHighlight = { showBeatHighlightSheet = true },
+            onDismiss = { showVoiceFxSheet = false },
+        )
+    }
+
+    if (showRetouchSheet) {
+        val visualClip = state.primarySelectedClip
+            ?: state.document.clips.firstOrNull { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.OVERLAY }
+        CapCutRetouchAndEnhanceSheet(
+            clip = visualClip,
+            onApplyRetouch = viewModel::applyRetouchAndEnhance,
+            onToggleChromaKey = viewModel::toggleChromaKeyCutout,
+            onOpenMaskEditor = { openWorkspaceInspector(StudioWorkspace.COMPOSITION) },
+            onDismiss = { showRetouchSheet = false },
+        )
+    }
+
+    if (showCoverMakerSheet) {
+        val coverThumbPath = remember(assets) {
+            assets.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+        }
+        CapCutCoverMakerSheet(
+            projectTitle = state.document.title,
+            aspectRatio = state.document.aspectRatio,
+            coverThumbPath = coverThumbPath,
+            onSaveCover = viewModel::saveProjectCover,
+            onDismiss = { showCoverMakerSheet = false },
+        )
+    }
+
+    if (showCanvasRatioSheet) {
+        CapCutCanvasAndRatioSheet(
+            currentRatio = state.document.aspectRatio,
+            currentStyleName = state.document.canvasStyleName,
+            onSelectRatio = viewModel::setAspectRatio,
+            onSelectCanvasStyle = viewModel::updateCanvasBackground,
+            onDismiss = { showCanvasRatioSheet = false },
+        )
+    }
+
+    if (showTeleprompterSheet) {
+        CapCutTeleprompterSheet(
+            voiceoverState = voiceoverState,
+            onStartRecord = viewModel::startVoiceoverRecording,
+            onStopRecordAndInsert = viewModel::stopVoiceoverAndInsert,
+            onDismiss = { showTeleprompterSheet = false },
         )
     }
 }
@@ -1142,14 +1526,15 @@ private fun QuickDockActionButton(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val kairoColors = LocalKairoColors.current
     val bg = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        !enabled -> kairoColors.editorPill.copy(alpha = 0.45f)
+        highlighted -> kairoColors.kairoCyan.copy(alpha = 0.18f)
+        else -> kairoColors.editorPill
     }
     val tint = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        highlighted -> MaterialTheme.colorScheme.secondary
+        !enabled -> Color(0xFF6B7280)
+        highlighted -> kairoColors.kairoCyan
         else -> Color(0xFFE2E8F0)
     }
     Row(

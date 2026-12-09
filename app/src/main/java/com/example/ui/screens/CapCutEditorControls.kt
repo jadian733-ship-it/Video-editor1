@@ -1,0 +1,925 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.FilterTiltShift
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Title
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FaceRetouchingNatural
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.example.BuildConfig
+import com.example.core.model.ExportCodec
+import com.example.core.model.ExportResolution
+import com.example.core.model.ExportSettings
+import com.example.core.model.RenderDoctorReport
+import com.example.core.model.RenderDoctorSeverity
+import com.example.core.model.StudioWorkspace
+import com.example.core.model.TimelineProjectDocument
+import com.example.data.local.ExportJobEntity
+import com.example.ui.components.KairoMetricBadge
+import com.example.ui.theme.LocalKairoColors
+import java.io.File
+
+enum class CapCutToolCategory(val label: String) {
+    ROOT("Root"),
+    EDIT("Edit"),
+    AUDIO("Audio"),
+    TEXT("Text"),
+    EFFECTS("Effects"),
+    OVERLAY("Overlay"),
+    AMV("AMV Beat"),
+}
+
+private data class CapCutRailAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val enabled: Boolean = true,
+    val highlighted: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun CapCutTopEditorBar(
+    resolutionLabel: String,
+    aiUhdEnabled: Boolean,
+    doctorReport: RenderDoctorReport,
+    onCloseClick: () -> Unit,
+    onSearchClick: () -> Unit,
+    onHistoryClick: () -> Unit,
+    onDoctorClick: () -> Unit,
+    onResolutionPillClick: () -> Unit,
+    onExportButtonClick: () -> Unit,
+) {
+    val kairoColors = LocalKairoColors.current
+    val issueCount = doctorReport.issues.size
+    val hasCritical = doctorReport.issues.any { it.severity == RenderDoctorSeverity.CRITICAL }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(kairoColors.editorBg)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onCloseClick,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_back_button"),
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close editor", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            IconButton(
+                onClick = onSearchClick,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_command_palette_button"),
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = "Search tools", tint = Color.White, modifier = Modifier.size(21.dp))
+            }
+            IconButton(
+                onClick = onHistoryClick,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_restore_points_button"),
+            ) {
+                Icon(Icons.Rounded.History, contentDescription = "History", tint = Color(0xFF9CA3AF), modifier = Modifier.size(19.dp))
+            }
+            if (issueCount > 0) {
+                IconButton(
+                    onClick = onDoctorClick,
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("studio_diagnostics_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.HealthAndSafety,
+                        contentDescription = "Render Doctor",
+                        tint = if (hasCritical) kairoColors.error else kairoColors.warning,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(end = 6.dp),
+        ) {
+            Surface(
+                onClick = onResolutionPillClick,
+                shape = RoundedCornerShape(8.dp),
+                color = kairoColors.editorPill,
+                modifier = Modifier.height(34.dp).testTag("studio_resolution_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = if (aiUhdEnabled) "AI UHD" else resolutionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onExportButtonClick,
+                shape = RoundedCornerShape(8.dp),
+                color = kairoColors.kairoCyan,
+                modifier = Modifier.height(34.dp).testTag("studio_export_cta_button"),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Export",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF07090C),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CapCutContextBottomToolbar(
+    activeCategory: CapCutToolCategory,
+    hasSelection: Boolean,
+    effectsBypassed: Boolean,
+    onCategoryChange: (CapCutToolCategory) -> Unit,
+    onOpenWorkspace: (StudioWorkspace) -> Unit,
+    onSplit: () -> Unit,
+    onDelete: () -> Unit,
+    onDuplicate: () -> Unit,
+    onFreezeFrame: () -> Unit,
+    onToggleReverse: () -> Unit,
+    onDetachAudio: () -> Unit,
+    onReplaceMedia: () -> Unit,
+    onImportVisual: () -> Unit,
+    onImportAudio: () -> Unit,
+    onAddTextClick: () -> Unit,
+    onAddCaptionsClick: () -> Unit,
+    onAddAdjustmentLayer: () -> Unit,
+    onToggleEffectsBypass: () -> Unit,
+    onOpenSfxSynth: () -> Unit,
+    onOpenVoiceover: () -> Unit,
+    onAutoBeatSync: () -> Unit,
+    onPinBeat: () -> Unit,
+    onOpenBeatHighlight: () -> Unit = {},
+    onOpenVoiceFx: () -> Unit = {},
+    onOpenRetouchEnhance: () -> Unit = {},
+    onOpenCanvasRatio: () -> Unit = {},
+    onOpenCoverMaker: () -> Unit = {},
+    onOpenTeleprompter: () -> Unit = {},
+    onOpenMaskCutout: () -> Unit = {},
+) {
+    val kairoColors = LocalKairoColors.current
+
+    val rootActions = remember(hasSelection) {
+        listOf(
+            CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+            CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
+            CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
+            CapCutRailAction("effects", "Effects", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
+            CapCutRailAction("overlay", "Overlay", Icons.Outlined.Layers) { onImportVisual() },
+            CapCutRailAction("captions", "Captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
+            CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural) { onOpenRetouchEnhance() },
+            CapCutRailAction("filters", "Filters", Icons.Outlined.FilterTiltShift) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+            CapCutRailAction("adjust", "Adjust", Icons.Outlined.Tune) { onOpenWorkspace(StudioWorkspace.COLOUR) },
+            CapCutRailAction("canvas", "Canvas", Icons.Outlined.AspectRatio) { onOpenCanvasRatio() },
+            CapCutRailAction("cover", "Cover", Icons.Rounded.Style) { onOpenCoverMaker() },
+            CapCutRailAction("amv", "AMV Beat", Icons.Rounded.Bolt) { onCategoryChange(CapCutToolCategory.AMV) },
+        )
+    }
+
+    val subActions = remember(activeCategory, hasSelection, effectsBypassed) {
+        when (activeCategory) {
+            CapCutToolCategory.EDIT -> listOf(
+                CapCutRailAction("split", "Split", Icons.Rounded.CallSplit, enabled = hasSelection) { onSplit() },
+                CapCutRailAction("speed", "Speed", Icons.Rounded.Speed, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                CapCutRailAction("anim", "Animation", Icons.Rounded.Animation, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                CapCutRailAction("delete", "Delete", Icons.Rounded.DeleteOutline, enabled = hasSelection) { onDelete() },
+                CapCutRailAction("retouch", "Retouch", Icons.Rounded.FaceRetouchingNatural, enabled = hasSelection) { onOpenRetouchEnhance() },
+                CapCutRailAction("cutout", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() },
+                CapCutRailAction("mask", "Mask", Icons.Rounded.Layers, enabled = hasSelection) { onOpenMaskCutout() },
+                CapCutRailAction("volume", "Volume", Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasSelection) { onOpenVoiceFx() },
+                CapCutRailAction("extract", "Extract audio", Icons.Rounded.LinkOff, enabled = hasSelection) { onDetachAudio() },
+                CapCutRailAction("reverse", "Reverse", Icons.Rounded.Replay, enabled = hasSelection) { onToggleReverse() },
+                CapCutRailAction("freeze", "Freeze", Icons.Rounded.AcUnit, enabled = hasSelection) { onFreezeFrame() },
+                CapCutRailAction("replace", "Replace", Icons.Rounded.SwapHoriz, enabled = hasSelection) { onReplaceMedia() },
+                CapCutRailAction("dup", "Duplicate", Icons.Rounded.ContentCopy, enabled = hasSelection) { onDuplicate() },
+                CapCutRailAction("transform", "Transform", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.COMPOSITION) },
+                CapCutRailAction("all_edit", "Inspector", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.EDIT) },
+            )
+
+            CapCutToolCategory.AUDIO -> listOf(
+                CapCutRailAction("sounds", "Sounds", Icons.Rounded.MusicNote) { onImportAudio() },
+                CapCutRailAction("beats_highlight", "Beats", Icons.Rounded.Bolt, highlighted = true) { onOpenBeatHighlight() },
+                CapCutRailAction("voice_fx", "Voice FX", Icons.Rounded.RecordVoiceOver) { onOpenVoiceFx() },
+                CapCutRailAction("record", "Record", Icons.Rounded.Mic) { onOpenTeleprompter() },
+                CapCutRailAction("sfx", "Sound FX", Icons.Rounded.GraphicEq) { onOpenSfxSynth() },
+                CapCutRailAction("eq", "EQ & Mix", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.AUDIO) },
+            )
+
+            CapCutToolCategory.TEXT -> listOf(
+                CapCutRailAction("add_text", "Add text", Icons.Outlined.Title) { onAddTextClick() },
+                CapCutRailAction("captions", "Auto captions", Icons.Outlined.ClosedCaption) { onAddCaptionsClick() },
+                CapCutRailAction("teleprompter", "Teleprompter", Icons.Rounded.Mic) { onOpenTeleprompter() },
+                CapCutRailAction("text_fx", "Text style", Icons.Rounded.Palette) { onOpenWorkspace(StudioWorkspace.EDIT) },
+            )
+
+            CapCutToolCategory.EFFECTS -> listOf(
+                CapCutRailAction("video_fx", "Video effects", Icons.Outlined.AutoAwesome) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
+                CapCutRailAction("retouch_fx", "Retouch", Icons.Rounded.AutoFixHigh) { onOpenRetouchEnhance() },
+                CapCutRailAction("adj_layer", "Adj layer", Icons.Rounded.Layers) { onAddAdjustmentLayer() },
+                CapCutRailAction("trans", "Transitions", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
+                CapCutRailAction("cutout_fx", "Cutout", Icons.Rounded.Wallpaper, enabled = hasSelection) { onOpenRetouchEnhance() },
+                CapCutRailAction("bypass", if (effectsBypassed) "Enable FX" else "Bypass FX", Icons.Rounded.Tune, highlighted = effectsBypassed) { onToggleEffectsBypass() },
+            )
+
+            CapCutToolCategory.AMV -> listOf(
+                CapCutRailAction("beats_deck", "Beats deck", Icons.Rounded.Bolt, highlighted = true) { onOpenBeatHighlight() },
+                CapCutRailAction("pin_beat", "Pin beat", Icons.Rounded.Bolt) { onPinBeat() },
+                CapCutRailAction("beat_sync", "Auto-Cut", Icons.Rounded.GraphicEq) { onAutoBeatSync() },
+                CapCutRailAction("velocity", "Velocity", Icons.Rounded.Speed) { onOpenWorkspace(StudioWorkspace.MOTION) },
+                CapCutRailAction("anime_fx", "Anime FX", Icons.Outlined.AutoAwesome) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
+            )
+
+            else -> rootActions
+        }
+    }
+
+    Surface(
+        color = kairoColors.editorBg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+            HorizontalDivider(thickness = 1.dp, color = kairoColors.editorBorder.copy(alpha = 0.55f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (activeCategory != CapCutToolCategory.ROOT) {
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(52.dp)
+                            .clickable { onCategoryChange(CapCutToolCategory.ROOT) }
+                            .testTag("toolbar_back_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Back to root tools",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(kairoColors.editorBorder),
+                    )
+                }
+
+                val list = if (activeCategory == CapCutToolCategory.ROOT) rootActions else subActions
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    list.forEach { action ->
+                        val tint = when {
+                            !action.enabled -> Color(0xFF52545C)
+                            action.highlighted -> kairoColors.kairoCyan
+                            else -> Color(0xFFF3F4F6)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = action.enabled) { action.onClick() }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .testTag("capcut_tool_${action.id}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = action.label,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CapCutExportBottomSheet(
+    document: TimelineProjectDocument,
+    settings: ExportSettings,
+    exportJobs: List<ExportJobEntity>,
+    renderDoctorReport: RenderDoctorReport?,
+    aiUhdEnabled: Boolean,
+    onToggleAiUhd: (Boolean) -> Unit,
+    onUpdateSettings: (ExportSettings) -> Unit,
+    onStartExport: () -> Unit,
+    onCancelExport: (String) -> Unit,
+    onRunRenderDoctorFix: (String) -> Unit,
+    onShowRenderDoctorDetails: () -> Unit,
+    onToggleExampleCompare: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val kairoColors = LocalKairoColors.current
+    var watermarkEnabled by remember { mutableStateOf(false) }
+
+    val estMb = renderDoctorReport?.estimatedSizeMb
+        ?: (((document.totalDurationMs / 1000.0) * settings.bitrateMbps) / 8.0).toLong().coerceAtLeast(2L)
+
+    val activeOrLatestJob = exportJobs.firstOrNull { it.status == "RUNNING" || it.status == "QUEUED" }
+        ?: exportJobs.firstOrNull()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = kairoColors.editorSurface,
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Top Row: video | GIF tabs on left, AI UHD ▾ + Cyan Export button on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clickable { onUpdateSettings(settings.copy(outputFormat = "MP4")) }
+                            .testTag("export_tab_video"),
+                    ) {
+                        Text(
+                            text = "video",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (settings.outputFormat != "GIF") Color.White else Color(0xFF7D808A),
+                        )
+                        if (settings.outputFormat != "GIF") {
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(28.dp)
+                                    .height(2.5.dp)
+                                    .background(kairoColors.kairoCyan, RoundedCornerShape(2.dp)),
+                            )
+                        }
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clickable { onUpdateSettings(settings.copy(outputFormat = "GIF", resolution = ExportResolution.SD_480, fps = 24)) }
+                            .testTag("export_tab_gif"),
+                    ) {
+                        Text(
+                            text = "GIF",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (settings.outputFormat == "GIF") Color.White else Color(0xFF7D808A),
+                        )
+                        if (settings.outputFormat == "GIF") {
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(22.dp)
+                                    .height(2.5.dp)
+                                    .background(kairoColors.kairoCyan, RoundedCornerShape(2.dp)),
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(8.dp),
+                        color = kairoColors.editorPill,
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = if (aiUhdEnabled) "AI UHD" else settings.resolution.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                            Text("▴", color = Color.White, fontSize = 11.sp)
+                        }
+                    }
+
+                    Surface(
+                        onClick = onStartExport,
+                        shape = RoundedCornerShape(8.dp),
+                        color = kairoColors.kairoCyan,
+                        modifier = Modifier.height(34.dp).testTag("start_export_button"),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Export",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF07090C),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Row 1: AI ultra HD + Switch (Free unlocked workstation)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "AI ultra HD",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Make your video clearer and smoother with AI enhancement and frame interpolation.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                            color = Color(0xFF8E929B),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.clickable { onToggleExampleCompare() },
+                        ) {
+                            Text(" | ", color = Color(0xFF4B4E57), fontSize = 11.sp)
+                            Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Text("Example", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                    }
+                }
+
+                Switch(
+                    checked = aiUhdEnabled,
+                    onCheckedChange = { enabled ->
+                        onToggleAiUhd(enabled)
+                        if (enabled) {
+                            onUpdateSettings(
+                                settings.copy(
+                                    resolution = ExportResolution.UHD_4K,
+                                    fps = 60,
+                                    codec = ExportCodec.HEVC,
+                                    bitrateMbps = 32f,
+                                ),
+                            )
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = kairoColors.kairoCyan,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = Color(0xFF34363F),
+                    ),
+                )
+            }
+
+            // Row 2: Resolution Stepped Slider (480p, 720p, 1080p, 4K)
+            val resOptions = ExportResolution.entries
+            val resIndex = resOptions.indexOf(settings.resolution).coerceAtLeast(0)
+            val resHint = when (settings.resolution) {
+                ExportResolution.SD_480 -> "Standard definition - uses less space"
+                ExportResolution.HD_720 -> "High definition - balanced for sharing"
+                ExportResolution.FHD_1080 -> "Full HD - crisp mobile & web standard"
+                ExportResolution.UHD_4K -> "Ultra HD 4K - studio HEVC master"
+            }
+            CapCutDiscreteSliderSection(
+                title = "Resolution",
+                showHelpIcon = true,
+                rightHint = resHint,
+                labels = resOptions.map { it.label },
+                selectedIndex = resIndex,
+                onSelectIndex = { idx ->
+                    val nextRes = resOptions[idx]
+                    onUpdateSettings(
+                        settings.copy(
+                            resolution = nextRes,
+                            codec = if (nextRes == ExportResolution.UHD_4K) ExportCodec.HEVC else ExportCodec.H264,
+                        ),
+                    )
+                },
+            )
+
+            // Row 3: Frame rate Stepped Slider (24, 25, 30, 50, 60)
+            val fpsSteps = listOf(24, 25, 30, 50, 60)
+            val fpsIndex = fpsSteps.indexOfFirst { it >= settings.fps }.let { if (it == -1) fpsSteps.lastIndex else it }
+            CapCutDiscreteSliderSection(
+                title = "Frame rate",
+                showHelpIcon = false,
+                rightHint = if (settings.fps >= 50) "Smoother playback" else "Standard motion cadence",
+                labels = fpsSteps.map { it.toString() },
+                selectedIndex = fpsIndex,
+                onSelectIndex = { idx ->
+                    onUpdateSettings(settings.copy(fps = fpsSteps[idx]))
+                },
+            )
+
+            // Row 4: Bitrate (Mbps) Stepped Slider (5, 10, 20, 50, 100)
+            val bitrateSteps = listOf(5f, 10f, 20f, 50f, 100f)
+            val bitrateIndex = bitrateSteps.indices.minByOrNull { kotlin.math.abs(bitrateSteps[it] - settings.bitrateMbps) } ?: 1
+            CapCutDiscreteSliderSection(
+                title = "Bitrate (Mbps)",
+                showHelpIcon = false,
+                rightHint = "Recommended for this video (10)",
+                labels = bitrateSteps.map { it.toInt().toString() },
+                selectedIndex = bitrateIndex,
+                onSelectIndex = { idx ->
+                    onUpdateSettings(settings.copy(bitrateMbps = bitrateSteps[idx]))
+                },
+            )
+
+            // Row 5: Watermark
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { watermarkEnabled = !watermarkEnabled }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Watermark", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Text(
+                    text = if (watermarkEnabled) "Kairo Badge >" else "None >",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (watermarkEnabled) kairoColors.kairoCyan else Color(0xFF7D808A),
+                )
+            }
+
+            // Render Doctor warning banner if issues exist
+            if (renderDoctorReport != null && renderDoctorReport.issues.isNotEmpty()) {
+                val hasCrit = renderDoctorReport.issues.any { it.severity == RenderDoctorSeverity.CRITICAL }
+                val accent = if (hasCrit) kairoColors.error else kairoColors.warning
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable { onShowRenderDoctorDetails() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Render Doctor (${renderDoctorReport.scorePercent}%): ${renderDoctorReport.issues.first().title}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    renderDoctorReport.issues.first().actionKey?.let { key ->
+                        TextButton(onClick = { onRunRenderDoctorFix(key) }) {
+                            Text("Fix", color = kairoColors.kairoCyan)
+                        }
+                    }
+                }
+            }
+
+            // Live Export Progress or Share Completed MP4
+            if (activeOrLatestJob != null && (activeOrLatestJob.status == "RUNNING" || activeOrLatestJob.status == "QUEUED" || activeOrLatestJob.status == "COMPLETED")) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(kairoColors.editorPill)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (activeOrLatestJob.status == "COMPLETED") {
+                                "Saved ${activeOrLatestJob.resolutionLabel} MP4"
+                            } else {
+                                "Rendering ${activeOrLatestJob.progressPercent}%..."
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                        if (activeOrLatestJob.status == "RUNNING" || activeOrLatestJob.status == "QUEUED") {
+                            TextButton(onClick = { onCancelExport(activeOrLatestJob.id) }) {
+                                Text("Cancel", color = kairoColors.error)
+                            }
+                        } else if (!activeOrLatestJob.outputUriString.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val uriStr = activeOrLatestJob.outputUriString!!
+                                        val shareUri = if (uriStr.startsWith("content://")) {
+                                            Uri.parse(uriStr)
+                                        } else {
+                                            val file = File(uriStr.removePrefix("file://"))
+                                            FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+                                        }
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "video/mp4"
+                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share ${activeOrLatestJob.projectTitle}"))
+                                    }
+                                },
+                                border = BorderStroke(1.dp, kairoColors.kairoCyan),
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share MP4", tint = kairoColors.kairoCyan, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Share", color = kairoColors.kairoCyan)
+                            }
+                        }
+                    }
+                    if (activeOrLatestJob.status == "RUNNING") {
+                        LinearProgressIndicator(
+                            progress = { (activeOrLatestJob.progressPercent / 100f).coerceIn(0f, 1f) },
+                            color = kairoColors.kairoCyan,
+                            trackColor = kairoColors.editorBorder,
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = kairoColors.editorBorder)
+
+            Text(
+                text = "Estimated file size: $estMb MB",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF7D808A),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapCutDiscreteSliderSection(
+    title: String,
+    showHelpIcon: Boolean,
+    rightHint: String,
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+) {
+    val kairoColors = LocalKairoColors.current
+    val safeIndex = selectedIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                if (showHelpIcon) {
+                    Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = Color(0xFF7D808A), modifier = Modifier.size(14.dp))
+                }
+            }
+            Text(
+                text = rightHint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = Color(0xFF7D808A),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // Custom Stepped Cyan Track + White Circle Thumb matching CapCut Screenshot 2
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 10.dp)) {
+                val stepCount = (labels.size - 1).coerceAtLeast(1)
+                val stepPx = size.width / stepCount
+                val centerY = size.height / 2f
+                val activeEndX = safeIndex * stepPx
+
+                // Base inactive track
+                drawLine(
+                    color = Color(0xFF34363F),
+                    start = Offset(0f, centerY),
+                    end = Offset(size.width, centerY),
+                    strokeWidth = 6f,
+                )
+                // Active cyan track
+                drawLine(
+                    color = kairoColors.kairoCyan,
+                    start = Offset(0f, centerY),
+                    end = Offset(activeEndX, centerY),
+                    strokeWidth = 6f,
+                )
+                // Tick notches
+                for (i in 0 until labels.size) {
+                    val tx = i * stepPx
+                    drawLine(
+                        color = if (i <= safeIndex) kairoColors.kairoCyan else Color(0xFF52545C),
+                        start = Offset(tx, centerY - 7f),
+                        end = Offset(tx, centerY + 7f),
+                        strokeWidth = 3f,
+                    )
+                }
+                // Crisp White Circle Thumb
+                drawCircle(
+                    color = Color.White,
+                    radius = 15f,
+                    center = Offset(activeEndX, centerY),
+                )
+            }
+
+            // Invisible 48dp accessible click targets aligned over each notch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                labels.forEachIndexed { idx, lbl ->
+                    Box(
+                        modifier = Modifier
+                            .size(width = 48.dp, height = 36.dp)
+                            .clickable { onSelectIndex(idx) }
+                            .testTag("export_step_${title.lowercase().replace(" ", "_")}_$lbl"),
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            labels.forEachIndexed { idx, lbl ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onSelectIndex(idx) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = lbl,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (idx == safeIndex) FontWeight.Bold else FontWeight.Normal,
+                        color = if (idx == safeIndex) Color.White else Color(0xFF7D808A),
+                    )
+                }
+            }
+        }
+    }
+}

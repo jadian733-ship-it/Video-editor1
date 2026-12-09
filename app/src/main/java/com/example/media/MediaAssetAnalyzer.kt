@@ -343,20 +343,34 @@ class MediaAssetAnalyzer(
         val scaled = normalized.map { (it / maxVal).coerceIn(0.05f, 1f) }
 
         // Detect energy-flux beat onsets above adaptive local threshold
+        val beats = detectBeatsFromWaveform(scaled, durationMs, sensitivity = 0.55f)
+        return scaled to beats
+    }
+
+    fun detectBeatsFromWaveform(
+        scaledWaveform: List<Float>,
+        durationMs: Long,
+        sensitivity: Float = 0.55f,
+    ): List<Long> {
+        if (scaledWaveform.size < 3 || durationMs <= 0L) return emptyList()
         val beats = mutableListOf<Long>()
-        val stepMs = (durationMs / bucketCount).coerceAtLeast(100L)
-        for (i in 1 until scaled.size - 1) {
-            val prev = scaled[i - 1]
-            val curr = scaled[i]
-            val next = scaled[i + 1]
-            if (curr > 0.52f && curr - prev > 0.14f && curr >= next) {
+        val stepMs = (durationMs / scaledWaveform.size).coerceAtLeast(80L)
+        val sens = sensitivity.coerceIn(0.1f, 1.0f)
+        val peakFloor = (0.72f - sens * 0.36f).coerceIn(0.28f, 0.72f)
+        val fluxDelta = (0.24f - sens * 0.16f).coerceIn(0.05f, 0.24f)
+        val minSpacingMs = (480L - (sens * 220f).toLong()).coerceIn(220L, 480L)
+        for (i in 1 until scaledWaveform.size - 1) {
+            val prev = scaledWaveform[i - 1]
+            val curr = scaledWaveform[i]
+            val next = scaledWaveform[i + 1]
+            if (curr > peakFloor && curr - prev > fluxDelta && curr >= next) {
                 val ts = i * stepMs
-                if (beats.isEmpty() || ts - beats.last() >= 320L) {
+                if (beats.isEmpty() || ts - beats.last() >= minSpacingMs) {
                     beats.add(ts)
                 }
             }
         }
-        return scaled to beats
+        return beats
     }
 
     private fun isUriAccessible(uri: Uri): Boolean {

@@ -17,6 +17,15 @@ sealed interface KairoRoute {
     data object AmvStudio : KairoRoute
 
     @Serializable
+    data object KairoLab : KairoRoute
+
+    @Serializable
+    data object Library : KairoRoute
+
+    @Serializable
+    data object Me : KairoRoute
+
+    @Serializable
     data object Effects : KairoRoute
 
     @Serializable
