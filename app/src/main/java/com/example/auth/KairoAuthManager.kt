@@ -8,7 +8,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -51,7 +50,7 @@ class KairoAuthManager(
             onComplete()
             return
         }
-        val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+        val clientId = resolveWebClientId(context)
         if (clientId.isNullOrBlank()) {
             onComplete()
             return
@@ -88,7 +87,7 @@ class KairoAuthManager(
         onCancelled: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        val clientId = runCatching { activityContext.getString(R.string.default_web_client_id) }.getOrNull()
+        val clientId = resolveWebClientId(activityContext)
         if (clientId.isNullOrBlank()) {
             onError("Google Sign-In client ID missing from configuration.")
             return
@@ -161,4 +160,13 @@ class KairoAuthManager(
             Result.failure(e)
         }
     }
+
+    private fun resolveWebClientId(context: Context): String? = runCatching {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
+    }.getOrNull()
 }

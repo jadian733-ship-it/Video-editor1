@@ -41,7 +41,13 @@ class KairoAppContainer(application: Application) {
     val aiDirector: KairoAiDirector by lazy { KairoAiDirector() }
 
     val firestoreDb: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))
+        val resId = application.resources.getIdentifier(
+            "firestore_database_id",
+            "string",
+            application.packageName,
+        )
+        val dbId = if (resId != 0) application.getString(resId).takeIf { it.isNotBlank() } else null
+        if (dbId != null) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
     }
     val authManager: KairoAuthManager by lazy { KairoAuthManager(Firebase.auth) }
     val cloudRepository: CloudEcosystemRepository by lazy {
