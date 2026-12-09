@@ -358,6 +358,7 @@ fun CapCutContextBottomToolbar(
     onOpenTeleprompter: () -> Unit = {},
     onOpenMaskCutout: () -> Unit = {},
     onOpenAiDirector: () -> Unit = {},
+    onOpenEffectsLibrary: () -> Unit = {},
 ) {
     val kairoColors = LocalKairoColors.current
 
@@ -365,6 +366,7 @@ fun CapCutContextBottomToolbar(
         when (densityMode) {
             WorkspaceDensityMode.BEGINNER -> listOf(
                 CapCutRailAction("ai_magic", "AI Magic", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenAiDirector() },
+                CapCutRailAction("effects", "Effects", Icons.Outlined.AutoAwesome) { onOpenEffectsLibrary() },
                 CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
                 CapCutRailAction("audio", "Music", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
                 CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
@@ -471,7 +473,8 @@ fun CapCutContextBottomToolbar(
             )
 
             CapCutToolCategory.EFFECTS -> listOfNotNull(
-                CapCutRailAction("video_fx", "Video effects", Icons.Outlined.AutoAwesome) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
+                CapCutRailAction("video_fx", "Video effects", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenEffectsLibrary() },
+                CapCutRailAction("fx_inspector", "FX Stack", Icons.Rounded.Tune) { onOpenWorkspace(StudioWorkspace.EFFECTS) },
                 CapCutRailAction("retouch_fx", "Retouch", Icons.Rounded.AutoFixHigh) { onOpenRetouchEnhance() },
                 if (densityMode != WorkspaceDensityMode.BEGINNER) CapCutRailAction("adj_layer", "Adj layer", Icons.Rounded.Layers) { onAddAdjustmentLayer() } else null,
                 CapCutRailAction("trans", "Transitions", Icons.Rounded.CompareArrows, enabled = hasSelection) { onOpenWorkspace(StudioWorkspace.EFFECTS) },

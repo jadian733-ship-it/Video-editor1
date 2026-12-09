@@ -72,6 +72,7 @@ import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
 import com.example.core.model.ExportSettings
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KairoViralEffectsCatalog
 import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.MaskConfig
@@ -189,6 +190,7 @@ fun StudioWorkspaceInspector(
     onPasteColourGrade: () -> Unit = {},
     onAutoBalanceColourGrade: () -> Unit = {},
     onClearFinishedExports: () -> Unit = {},
+    onOpenEffectsLibrary: () -> Unit = {},
 ) {
     val selected = state.primarySelectedClip
     val query = state.inspectorSearchQuery.trim()
@@ -291,6 +293,7 @@ fun StudioWorkspaceInspector(
                 onToggleEffectsBypass = onToggleEffectsBypass,
                 onClearEffects = onClearEffects,
                 onApplyShaderRecipe = onApplyShaderRecipe,
+                onOpenEffectsLibrary = onOpenEffectsLibrary,
             )
 
             StudioWorkspace.MOTION -> MotionWorkspacePanel(
@@ -1013,6 +1016,7 @@ private fun EffectsWorkspacePanel(
     onToggleEffectsBypass: () -> Unit = {},
     onClearEffects: () -> Unit = {},
     onApplyShaderRecipe: (String) -> Unit = {},
+    onOpenEffectsLibrary: () -> Unit = {},
 ) {
     if (selected == null) {
         NoClipSelectedHint("Effects")
@@ -1023,6 +1027,14 @@ private fun EffectsWorkspacePanel(
     var presetName by remember { mutableStateOf("AMV Glow Stack") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = onOpenEffectsLibrary,
+            modifier = Modifier.fillMaxWidth().testTag("inspector_open_effects_library"),
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Open CapCut Effects Library (${KairoViralEffectsCatalog.totalCount} Viral FX)")
+        }
         if (matchesSection(searchQuery, "stack", "shader", "effect", "solo", "reorder", "preset", "adjustment")) {
             KairoCollapsibleCard(
                 title = "Active Shader Stack (${selected.effects.size})",

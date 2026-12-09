@@ -578,6 +578,7 @@ fun KairoAppShell(
                                     onOpenCommandPalette = { showCommandPalette = true },
                                     onRegisterPaletteCommands = { studioPaletteCommands = it },
                                     initialOpenAiDirector = args.openAiDirector,
+                                    initialViralEffectId = args.initialViralEffectId,
                                     onNavigateBack = { navController.popBackStack() },
                                     onStatusToast = mainViewModel::postBanner,
                                 )
@@ -619,6 +620,18 @@ fun KairoAppShell(
                                     mainViewModel.createNewProject("${fx.displayName} Test", AspectRatioPreset.RATIO_9_16, 30, false) { id ->
                                         navController.navigate(
                                             KairoRoute.Studio(projectId = id, workspace = StudioWorkspace.EFFECTS.name, amvMode = false),
+                                        )
+                                    }
+                                },
+                                onCreateProjectWithViralEffect = { viralFx ->
+                                    mainViewModel.createNewProject(viralFx.name, AspectRatioPreset.RATIO_9_16, 60, false) { id ->
+                                        navController.navigate(
+                                            KairoRoute.Studio(
+                                                projectId = id,
+                                                workspace = StudioWorkspace.EFFECTS.name,
+                                                amvMode = false,
+                                                initialViralEffectId = viralFx.id,
+                                            ),
                                         )
                                     }
                                 },

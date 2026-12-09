@@ -36,6 +36,7 @@ import com.example.core.model.TimelineHistoryEntry
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackHeightTier
 import com.example.core.model.TrackType
+import com.example.core.model.ViralEffectPreset
 import com.example.core.timeline.TimelineEngine
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.RestorePointEntity
@@ -94,6 +95,8 @@ data class StudioUiState(
     val copiedEffectStack: List<EffectNode> = emptyList(),
     val copiedColourGrade: ColourGradeConfig? = null,
     val copiedAudioMix: AudioMixConfig? = null,
+    val activeViralEffectId: String? = null,
+    val favoriteViralEffectIds: Set<String> = setOf("fx_diamond_zoom", "fx_r34_phonk_zoom", "fx_chrom_edge_split", "fx_manga_impact_cut"),
     val statusNotice: String? = null,
     val lastSyncedRevision: Long = 0L,
 ) {
@@ -964,6 +967,54 @@ class StudioViewModel(
         val clip = _uiState.value.primarySelectedClip ?: return
         commitDocument(TimelineEngine.applyShaderRecipe(_uiState.value.document, clip.id, recipeName), actionLabel = "Recipe $recipeName")
         _uiState.value = _uiState.value.copy(statusNotice = "Loaded '$recipeName' shader stack")
+    }
+
+    fun applyViralEffectPreset(
+        preset: ViralEffectPreset,
+        asAdjustmentLayer: Boolean = false,
+        stackOnExisting: Boolean = false,
+    ) {
+        val clip = _uiState.value.primarySelectedClip
+        val useLayer = asAdjustmentLayer || clip == null
+        val beforeIds = _uiState.value.document.clips.map { it.id }.toSet()
+        val next = TimelineEngine.applyViralEffectPreset(
+            doc = _uiState.value.document,
+            clipId = clip?.id,
+            preset = preset,
+            asAdjustmentLayer = useLayer,
+            atTimeMs = _playheadMs.value,
+            stackOnExisting = stackOnExisting,
+        )
+        commitDocument(
+            next,
+            actionLabel = "Effect: ${preset.name}",
+            debounceMediaRebuild = true,
+        )
+        if (useLayer) {
+            val newLayer = next.clips.lastOrNull { it.id !in beforeIds }
+            if (newLayer != null) {
+                selectClip(newLayer.id)
+            }
+        }
+        _uiState.value = _uiState.value.copy(
+            activeViralEffectId = preset.id,
+            statusNotice = if (useLayer) {
+                "Added FX bar '${preset.name}' to timeline"
+            } else {
+                "Applied '${preset.name}' (${preset.tab.label})"
+            },
+        )
+    }
+
+    fun toggleFavoriteViralEffect(effectId: String) {
+        _uiState.update { curr ->
+            val nextFavs = if (effectId in curr.favoriteViralEffectIds) {
+                curr.favoriteViralEffectIds - effectId
+            } else {
+                curr.favoriteViralEffectIds + effectId
+            }
+            curr.copy(favoriteViralEffectIds = nextFavs)
+        }
     }
 
     fun addAdjustmentLayerClip() {

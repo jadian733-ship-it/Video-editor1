@@ -69,6 +69,8 @@ import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
 import com.example.core.model.AspectRatioPreset
 import com.example.core.model.EffectCategory
 import com.example.core.model.EffectType
+import com.example.core.model.KairoViralEffectsCatalog
+import com.example.core.model.ViralEffectPreset
 import com.example.data.local.ExportJobEntity
 import com.example.data.local.ProjectEntity
 import com.example.data.local.UserPresetEntity
@@ -569,111 +571,14 @@ fun EffectsCatalogScreen(
     presets: List<UserPresetEntity>,
     onTogglePresetFavorite: (UserPresetEntity) -> Unit,
     onCreateProjectWithEffect: (EffectType) -> Unit,
+    onCreateProjectWithViralEffect: (ViralEffectPreset) -> Unit = { onCreateProjectWithEffect(it.primaryType) },
 ) {
-    var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<EffectCategory?>(null) }
-
-    val filteredEffects = remember(query, selectedCategory) {
-        EffectType.entries.filter { fx ->
-            val matchCat = selectedCategory == null || fx.category == selectedCategory
-            val matchQ = query.isBlank() || fx.displayName.contains(query, ignoreCase = true) ||
-                fx.category.label.contains(query, ignoreCase = true)
-            matchCat && matchQ
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Text("OpenGL ES Effects & Presets", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "Hardware-accelerated GLSL shaders & curated preset stacks",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search Glow, Blur, Glitch, Chroma Key, Manga Flash...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("effects_catalog_search"),
-            )
-        }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text("All (${EffectType.entries.size})") },
-                    )
-                }
-                items(EffectCategory.entries) { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat,
-                        onClick = { selectedCategory = cat },
-                        label = { Text(cat.label) },
-                    )
-                }
-            }
-        }
-        if (presets.isNotEmpty()) {
-            item {
-                KairoSectionCard(title = "Saved & Starter Preset Stacks", subtitle = "${presets.size} reusable configurations") {
-                    presets.forEach { preset ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(preset.name, style = MaterialTheme.typography.titleSmall)
-                                Text("${preset.category} • ${preset.tagsCsv}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { onTogglePresetFavorite(preset) }) {
-                                Icon(
-                                    Icons.Rounded.Star,
-                                    contentDescription = "Favorite preset",
-                                    tint = if (preset.favorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        items(filteredEffects, key = { it.name }) { fx ->
-            KairoSectionCard(
-                title = fx.displayName,
-                subtitle = "${fx.category.label} • Controls: ${fx.paramALabel}, ${fx.paramBLabel}",
-                trailing = {
-                    Button(
-                        onClick = { onCreateProjectWithEffect(fx) },
-                        modifier = Modifier.testTag("try_effect_${fx.name}"),
-                    ) {
-                        Text("Try in Studio")
-                    }
-                },
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KairoMetricBadge("OpenGL ES Shader", accent = MaterialTheme.colorScheme.secondary, icon = Icons.Rounded.Tune)
-                    KairoMetricBadge("Default ${(fx.defaultIntensity * 100).toInt()}%", accent = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-    }
+    CapCutStandaloneEffectsLibrary(
+        presets = presets,
+        onTogglePresetFavorite = onTogglePresetFavorite,
+        onCreateProjectWithViralEffect = onCreateProjectWithViralEffect,
+        onCreateProjectWithEffect = onCreateProjectWithEffect,
+    )
 }
 
 @Composable
@@ -747,8 +652,8 @@ fun DiscoverScreen(
             }.take(6)
             item {
                 KairoSectionCard(
-                    title = "Shader Effects (${fxMatches.size})",
-                    trailing = { TextButton(onClick = onOpenEffects) { Text("View All") } },
+                    title = "Viral Effects Library (${KairoViralEffectsCatalog.totalCount}+ FX)",
+                    trailing = { TextButton(onClick = onOpenEffects) { Text("Browse All") } },
                 ) {
                     fxMatches.forEach { fx ->
                         Row(

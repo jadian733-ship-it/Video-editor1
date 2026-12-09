@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.diagnostics.DeviceCapabilitiesSnapshot
+import com.example.core.model.KairoViralEffectsCatalog
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.RenderDoctorReport
 import com.example.core.model.RenderDoctorSeverity
@@ -125,6 +126,7 @@ fun StudioScreen(
     onOpenCommandPalette: () -> Unit,
     onRegisterPaletteCommands: (List<PaletteCommand>) -> Unit = {},
     initialOpenAiDirector: Boolean = false,
+    initialViralEffectId: String? = null,
     onNavigateBack: () -> Unit,
     onStatusToast: (String) -> Unit,
 ) {
@@ -163,10 +165,23 @@ fun StudioScreen(
     var showCanvasRatioSheet by remember { mutableStateOf(false) }
     var showTeleprompterSheet by remember { mutableStateOf(false) }
     var showAiDirectorSheet by remember(initialOpenAiDirector) { mutableStateOf(initialOpenAiDirector) }
+    var showEffectsLibrarySheet by remember { mutableStateOf(false) }
+    var appliedInitialViralFx by remember(initialViralEffectId) { mutableStateOf(false) }
+
+    LaunchedEffect(initialViralEffectId, state.isLoading) {
+        if (!state.isLoading && !appliedInitialViralFx && !initialViralEffectId.isNullOrBlank()) {
+            appliedInitialViralFx = true
+            KairoViralEffectsCatalog.findById(initialViralEffectId)?.let { preset ->
+                viewModel.applyViralEffectPreset(preset, asAdjustmentLayer = state.primarySelectedClip == null)
+            }
+            showEffectsLibrarySheet = true
+        }
+    }
 
     BackHandler {
         when {
             customPickerRequest != null -> customPickerRequest = null
+            showEffectsLibrarySheet -> showEffectsLibrarySheet = false
             showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
             showAutoCaptionsSheet -> showAutoCaptionsSheet = false
@@ -369,6 +384,9 @@ fun StudioScreen(
                 PaletteCommand("studio_ai_director", "Kairo AI Auto-Director (1-Tap Viral Edits)", "Studio • AI Magic", "Ctrl+M") {
                     showAiDirectorSheet = true
                 },
+                PaletteCommand("studio_effects_library", "Open CapCut Effects Library (${KairoViralEffectsCatalog.totalCount} FX)", "Studio • Effects", "Alt+F") {
+                    showEffectsLibrarySheet = true
+                },
                 PaletteCommand("studio_export", "Open Export Sheet", "Studio • Export", "Ctrl+E") {
                     showExportSheet = true
                 },
@@ -545,6 +563,7 @@ fun StudioScreen(
                 onPasteColourGrade = viewModel::pasteColourGrade,
                 onAutoBalanceColourGrade = viewModel::autoBalanceColourGrade,
                 onClearFinishedExports = viewModel::clearFinishedExports,
+                onOpenEffectsLibrary = { showEffectsLibrarySheet = true },
             )
         }
 
@@ -857,6 +876,7 @@ fun StudioScreen(
                 onOpenTeleprompter = { showTeleprompterSheet = true },
                 onOpenMaskCutout = { openWorkspaceInspector(StudioWorkspace.COMPOSITION) },
                 onOpenAiDirector = { showAiDirectorSheet = true },
+                onOpenEffectsLibrary = { showEffectsLibrarySheet = true },
             )
         }
 
@@ -1536,6 +1556,25 @@ fun StudioScreen(
             onImportClipsClick = launchVisualImport,
             onClearAiState = viewModel::clearAiDirectorState,
             onDismiss = { showAiDirectorSheet = false },
+        )
+    }
+
+    if (showEffectsLibrarySheet) {
+        CapCutEffectsLibrarySheet(
+            selectedClip = state.primarySelectedClip,
+            activeViralEffectId = state.activeViralEffectId,
+            favoriteEffectIds = state.favoriteViralEffectIds,
+            soloEffectId = state.document.soloEffectId,
+            onApplyViralEffect = viewModel::applyViralEffectPreset,
+            onToggleFavoriteEffect = viewModel::toggleFavoriteViralEffect,
+            onUpdateEffectNode = viewModel::addOrUpdateEffect,
+            onRemoveEffectNode = viewModel::removeEffect,
+            onMoveEffectNode = viewModel::moveEffect,
+            onResetEffectNode = viewModel::resetEffect,
+            onToggleSoloEffect = viewModel::toggleSoloEffect,
+            onToggleBypass = viewModel::toggleSelectedEffectsBypass,
+            onClearAllEffects = viewModel::clearSelectedEffects,
+            onDismiss = { showEffectsLibrarySheet = false },
         )
     }
 }

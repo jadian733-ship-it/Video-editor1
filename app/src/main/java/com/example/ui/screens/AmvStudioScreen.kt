@@ -142,10 +142,12 @@ fun AmvStudioScreen(
     var showVoiceFxSheet by remember { mutableStateOf(false) }
     var showCoverMakerSheet by remember { mutableStateOf(false) }
     var showAiDirectorSheet by remember { mutableStateOf(false) }
+    var showEffectsLibrarySheet by remember { mutableStateOf(false) }
 
     BackHandler {
         when {
             customPickerRequest != null -> customPickerRequest = null
+            showEffectsLibrarySheet -> showEffectsLibrarySheet = false
             showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
             showAutoCaptionsSheet -> showAutoCaptionsSheet = false
@@ -248,6 +250,9 @@ fun AmvStudioScreen(
                 },
                 PaletteCommand("amv_ai_director", "AI Auto-Director & Viral Styles", "AMV • AI Magic", "Ctrl+M") {
                     showAiDirectorSheet = true
+                },
+                PaletteCommand("amv_effects_library", "Open 1,000+ Viral Effects Library", "AMV • Effects", "Alt+F") {
+                    showEffectsLibrarySheet = true
                 },
                 PaletteCommand("amv_export", "Jump to Export & Render Queue", "AMV • Export", "Ctrl+E") {
                     viewModel.selectWorkspace(StudioWorkspace.EXPORT)
@@ -471,6 +476,14 @@ fun AmvStudioScreen(
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("AI Magic", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showEffectsLibrarySheet = true },
+                            modifier = Modifier.testTag("amv_effects_library_button"),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("1,000+ FX")
                         }
                         FilterChip(
                             selected = showBeatDeck,
@@ -802,6 +815,7 @@ fun AmvStudioScreen(
                             onPasteColourGrade = viewModel::pasteColourGrade,
                             onAutoBalanceColourGrade = viewModel::autoBalanceColourGrade,
                             onClearFinishedExports = viewModel::clearFinishedExports,
+                            onOpenEffectsLibrary = { showEffectsLibrarySheet = true },
                         )
                     }
                 }
@@ -1023,6 +1037,25 @@ fun AmvStudioScreen(
             onImportClipsClick = launchVisualImport,
             onClearAiState = viewModel::clearAiDirectorState,
             onDismiss = { showAiDirectorSheet = false },
+        )
+    }
+
+    if (showEffectsLibrarySheet) {
+        CapCutEffectsLibrarySheet(
+            selectedClip = state.primarySelectedClip,
+            activeViralEffectId = state.activeViralEffectId,
+            favoriteEffectIds = state.favoriteViralEffectIds,
+            soloEffectId = state.document.soloEffectId,
+            onApplyViralEffect = viewModel::applyViralEffectPreset,
+            onToggleFavoriteEffect = viewModel::toggleFavoriteViralEffect,
+            onUpdateEffectNode = viewModel::addOrUpdateEffect,
+            onRemoveEffectNode = viewModel::removeEffect,
+            onMoveEffectNode = viewModel::moveEffect,
+            onResetEffectNode = viewModel::resetEffect,
+            onToggleSoloEffect = viewModel::toggleSoloEffect,
+            onToggleBypass = viewModel::toggleSelectedEffectsBypass,
+            onClearAllEffects = viewModel::clearSelectedEffects,
+            onDismiss = { showEffectsLibrarySheet = false },
         )
     }
 }

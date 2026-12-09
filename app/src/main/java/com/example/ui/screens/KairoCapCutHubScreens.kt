@@ -1225,8 +1225,8 @@ fun KairoLabScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                        Text("50 GLSL Shaders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("Glow, Halation, RGB Split, VHS, Chroma Key", style = MaterialTheme.typography.bodySmall)
+                        Text("1,000+ Viral Effects", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("CapCut FX library backed by 50 GLSL shaders", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Surface(

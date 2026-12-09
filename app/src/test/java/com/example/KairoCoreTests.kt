@@ -9,12 +9,14 @@ import com.example.core.model.ClipTransform
 import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KairoViralEffectsCatalog
 import com.example.core.model.KairoViralStyles
 import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.SpeedRampPoint
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
+import com.example.core.model.ViralEffectTab
 import com.example.core.model.WorkspaceDensityMode
 import com.example.core.timeline.TimelineEngine
 import com.example.data.local.AuditLogDao
@@ -497,5 +499,40 @@ class KairoCoreTests {
         assertFalse(firstV1.transform.flipHorizontal)
         assertTrue(applied.clips.any { it.trackId == "track_text" && it.textConfig?.text == "SKYLINE R34" })
         assertEquals(0, applied.clips.count { it.title.endsWith("[AI Ghost]") })
+    }
+
+    @Test
+    fun `viral effects catalog contains over 1000 unique effects across all tabs and applies to clip or fx layer`() {
+        val all = KairoViralEffectsCatalog.allEffects
+        assertTrue("Expected at least 1000 viral effects, got ${all.size}", all.size >= 1000)
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        assertEquals(all.size, all.map { it.name.lowercase() }.toSet().size)
+
+        ViralEffectTab.entries.forEach { tab ->
+            assertTrue("Expected effects in tab ${tab.label}", KairoViralEffectsCatalog.forTab(tab).isNotEmpty())
+        }
+
+        val diamond = KairoViralEffectsCatalog.findById("fx_diamond_zoom")
+        assertTrue(diamond != null)
+        val searchHits = KairoViralEffectsCatalog.search(query = "R34", tab = null)
+        assertTrue(searchHits.any { it.id == "fx_r34_phonk_zoom" })
+
+        var doc = TimelineProjectDocument(title = "Effects Test")
+        doc = TimelineEngine.addClip(doc, "track_v1", "Shot 1", "file:///shot1.mp4", TrackType.VIDEO, 4_000L, atTimeMs = 0L)
+        val v1Id = doc.clips.first().id
+
+        // Apply directly onto clip
+        val onClipDoc = TimelineEngine.applyViralEffectPreset(doc, v1Id, diamond!!, asAdjustmentLayer = false)
+        val updatedClip = onClipDoc.clips.first { it.id == v1Id }
+        assertTrue(updatedClip.effects.any { it.type == EffectType.ZOOM_BLUR })
+        assertFalse(updatedClip.effectsBypassed)
+
+        // Apply as CapCut FX adjustment layer
+        val r34Fx = KairoViralEffectsCatalog.findById("fx_r34_phonk_zoom")!!
+        val onLayerDoc = TimelineEngine.applyViralEffectPreset(onClipDoc, v1Id, r34Fx, asAdjustmentLayer = true, atTimeMs = 500L)
+        val fxLayer = onLayerDoc.clips.firstOrNull { it.mediaType == TrackType.EFFECT && it.title == r34Fx.name }
+        assertTrue("Expected adjustment layer for ${r34Fx.name}", fxLayer != null)
+        assertEquals(500L, fxLayer!!.startTimeMs)
+        assertTrue(fxLayer.effects.any { it.type == EffectType.CHROMATIC_ABERRATION })
     }
 }

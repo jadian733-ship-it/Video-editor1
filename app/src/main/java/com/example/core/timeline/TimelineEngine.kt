@@ -21,6 +21,7 @@ import com.example.core.model.TimelineMarker
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TimelineTrack
 import com.example.core.model.TrackType
+import com.example.core.model.ViralEffectPreset
 import com.example.core.model.ViralStyleRecipe
 import java.util.UUID
 import kotlin.math.abs
@@ -1545,6 +1546,50 @@ object TimelineEngine {
         }
 
         return working.copy(revision = working.revision + 1)
+    }
+
+    fun applyViralEffectPreset(
+        doc: TimelineProjectDocument,
+        clipId: String?,
+        preset: ViralEffectPreset,
+        asAdjustmentLayer: Boolean = false,
+        atTimeMs: Long = 0L,
+        stackOnExisting: Boolean = false,
+    ): TimelineProjectDocument {
+        val nodes = preset.toEffectNodes()
+        if (asAdjustmentLayer || clipId == null) {
+            var next = addAdjustmentClip(
+                doc = doc,
+                atTimeMs = atTimeMs.coerceAtLeast(0L),
+                durationMs = 2_600L,
+                title = preset.name,
+            )
+            val created = next.clips.lastOrNull() ?: return next
+            next = replaceClip(
+                next,
+                created.copy(
+                    effects = nodes,
+                    effectsBypassed = false,
+                ),
+            )
+            return next
+        }
+
+        val target = doc.clips.firstOrNull { it.id == clipId } ?: return doc
+        if (isTrackLocked(doc, target.trackId)) return doc
+        val mergedFx = if (stackOnExisting) {
+            val nodeTypes = nodes.map { it.type }.toSet()
+            (target.effects.filterNot { it.type in nodeTypes } + nodes).distinctBy { it.type }
+        } else {
+            nodes
+        }
+        return replaceClip(
+            doc,
+            target.copy(
+                effects = mergedFx,
+                effectsBypassed = false,
+            ),
+        )
     }
 
     private fun isTrackLocked(doc: TimelineProjectDocument, trackId: String): Boolean =
