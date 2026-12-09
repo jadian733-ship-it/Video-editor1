@@ -1,5 +1,7 @@
 package com.example.core.timeline
 
+import com.example.core.model.AiDirectorPlan
+import com.example.core.model.AspectRatioPreset
 import com.example.core.model.AudioMixConfig
 import com.example.core.model.BlendModeType
 import com.example.core.model.ClipTransform
@@ -7,6 +9,7 @@ import com.example.core.model.ColourGradeConfig
 import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KairoViralStyles
 import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.MaskConfig
@@ -18,6 +21,7 @@ import com.example.core.model.TimelineMarker
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TimelineTrack
 import com.example.core.model.TrackType
+import com.example.core.model.ViralStyleRecipe
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.pow
@@ -1304,6 +1308,243 @@ object TimelineEngine {
                 effectsBypassed = false,
             ),
         )
+    }
+
+    fun applyViralStylePreset(
+        doc: TimelineProjectDocument,
+        styleId: String,
+    ): TimelineProjectDocument {
+        val recipe: ViralStyleRecipe = KairoViralStyles.findById(styleId)
+        val plan = AiDirectorPlan(
+            editTitle = recipe.title,
+            summary = recipe.subtitle,
+            recommendedStyleId = recipe.id,
+            aspectRatio = recipe.aspectRatio.label,
+            targetBpm = recipe.defaultBpm.toInt(),
+            cutIntensity = if (recipe.cutIntervalMs <= 460L) "RAPID_DROP" else if (recipe.cutIntervalMs <= 680L) "BALANCED" else "CHILL",
+            useBeatCuts = recipe.cutIntervalMs > 0L,
+            addBeatFlash = recipe.addBeatFlash,
+            alternateMirrorFlips = recipe.alternateMirrorFlips,
+            addGhostOverlay = recipe.addGhostOverlay,
+            speedRampPreset = recipe.speedRampPreset,
+            motionPreset = recipe.motionPreset,
+            shaderEffects = recipe.shaderEffects.map { it.name },
+            transitionName = recipe.transitionName,
+            moodLutName = recipe.lutName,
+            contrast = recipe.contrast.toDouble(),
+            saturation = recipe.saturation.toDouble(),
+            audioPreset = recipe.audioPreset,
+            hookCaptionText = recipe.hookCaptionText,
+            captionPreset = recipe.captionPreset,
+        )
+        return applyAiDirectorPlan(doc, plan, shadowsOverride = recipe.shadows, updateTitle = false)
+    }
+
+    fun applyAiDirectorPlan(
+        doc: TimelineProjectDocument,
+        plan: AiDirectorPlan,
+        shadowsOverride: Float? = null,
+        updateTitle: Boolean = true,
+    ): TimelineProjectDocument {
+        val targetRatio = AspectRatioPreset.entries.firstOrNull {
+            it.label.equals(plan.aspectRatio.trim(), ignoreCase = true)
+        } ?: doc.aspectRatio
+        val (targetW, targetH) = when (targetRatio) {
+            AspectRatioPreset.RATIO_16_9 -> 1920 to 1080
+            AspectRatioPreset.RATIO_9_16 -> 1080 to 1920
+            AspectRatioPreset.RATIO_1_1 -> 1080 to 1080
+            AspectRatioPreset.RATIO_4_5 -> 1080 to 1350
+            AspectRatioPreset.RATIO_21_9 -> 2520 to 1080
+        }
+        val safeBpm = plan.targetBpm.toFloat().coerceIn(80f, 180f)
+
+        var working = doc.copy(
+            title = if (updateTitle && plan.editTitle.isNotBlank()) plan.editTitle.trim().take(48) else doc.title,
+            aspectRatio = targetRatio,
+            targetWidth = targetW,
+            targetHeight = targetH,
+            bpm = safeBpm,
+            isAmvProject = plan.cutIntensity == "RAPID_DROP" || doc.isAmvProject,
+            targetFps = if (plan.cutIntensity == "RAPID_DROP") 60 else doc.targetFps,
+        )
+
+        val primaryTrackId = "track_v1"
+        val existingBeats = working.markers.filter { it.isBeatMarker }.map { it.timeMs }.sorted()
+        val rawStepMs = (60_000.0 / safeBpm).toLong().coerceIn(320L, 900L)
+        val cutStepMs = when (plan.cutIntensity.uppercase()) {
+            "RAPID_DROP" -> rawStepMs.coerceAtMost(520L)
+            "CHILL" -> (rawStepMs * 2L).coerceAtMost(1_400L)
+            else -> rawStepMs
+        }
+
+        if (plan.useBeatCuts && !isTrackLocked(working, primaryTrackId)) {
+            val beatGrid = if (existingBeats.size >= 3) {
+                existingBeats
+            } else {
+                val maxDur = working.clips
+                    .filter { it.trackId == primaryTrackId }
+                    .maxOfOrNull { it.startTimeMs + it.durationMs }
+                    ?: working.totalDurationMs
+                val count = ((maxDur / cutStepMs).toInt()).coerceIn(3, 28)
+                (1..count).map { it * cutStepMs }
+            }
+            if (existingBeats.size < 3) {
+                working = replaceBeatMarkers(working, beatGrid)
+            }
+            beatGrid.forEach { beatMs ->
+                val spanning = working.clips.firstOrNull { clip ->
+                    clip.trackId == primaryTrackId &&
+                        beatMs >= clip.startTimeMs + 350L &&
+                        beatMs <= clip.startTimeMs + clip.durationMs - 350L
+                }
+                if (spanning != null) {
+                    working = splitClipAt(working, spanning.id, beatMs)
+                }
+            }
+        }
+
+        val resolvedShaders = plan.shaderEffects.mapNotNull { name ->
+            runCatching { EffectType.valueOf(name.trim().uppercase()) }.getOrNull()
+        }.ifEmpty {
+            listOf(EffectType.ZOOM_BLUR, EffectType.CHROMATIC_ABERRATION, EffectType.VIGNETTE)
+        }
+
+        val safeContrast = plan.contrast.toFloat().coerceIn(0.8f, 1.55f)
+        val safeSaturation = plan.saturation.toFloat().coerceIn(0.35f, 1.45f)
+        val safeShadows = (shadowsOverride ?: -0.06f).coerceIn(-0.4f, 0.4f)
+
+        val v1IdsInOrder = working.clips
+            .filter { it.trackId == primaryTrackId && (it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE) }
+            .sortedBy { it.startTimeMs }
+            .map { it.id }
+
+        v1IdsInOrder.forEachIndexed { idx, clipId ->
+            working = applySpeedRampPreset(working, clipId, plan.speedRampPreset)
+            working = applyMotionPreset(working, clipId, plan.motionPreset)
+            val currentClip = working.clips.firstOrNull { it.id == clipId } ?: return@forEachIndexed
+
+            val fxList = resolvedShaders.mapIndexed { fxIdx, fxType ->
+                val baseIntensity = when (fxType) {
+                    EffectType.ZOOM_BLUR, EffectType.RADIAL_BLUR -> 0.56f
+                    EffectType.CHROMATIC_ABERRATION, EffectType.RGB_SPLIT -> 0.52f
+                    EffectType.VIGNETTE -> 0.48f
+                    EffectType.SHARPEN -> 0.44f
+                    else -> fxType.defaultIntensity
+                }
+                EffectNode(
+                    type = fxType,
+                    intensity = if (fxIdx == 0) baseIntensity else (baseIntensity * 0.9f).coerceIn(0.25f, 0.9f),
+                )
+            }.toMutableList()
+
+            if (plan.addBeatFlash && fxList.none { it.type == EffectType.FLASH || it.type == EffectType.IMPACT_FRAME }) {
+                fxList.add(
+                    EffectNode(
+                        type = if (idx % 2 == 0) EffectType.FLASH else EffectType.ANIME_SHAKE,
+                        intensity = 0.52f,
+                    )
+                )
+            }
+
+            val updatedClip = currentClip.copy(
+                transform = currentClip.transform.copy(
+                    flipHorizontal = if (plan.alternateMirrorFlips) idx % 2 == 1 else false,
+                ),
+                colourGrade = currentClip.colourGrade.copy(
+                    contrast = safeContrast,
+                    saturation = safeSaturation,
+                    shadows = safeShadows,
+                    lutName = plan.moodLutName.ifBlank { "Midnight" },
+                ),
+                effects = fxList.distinctBy { it.type },
+                effectsBypassed = false,
+                transitionInName = if (idx > 0) plan.transitionName.ifBlank { "Flash Cut" } else "None",
+                transitionInMs = if (idx > 0) 180L else 0L,
+            )
+            working = replaceClip(working, updatedClip)
+        }
+
+        // Remove any prior auto-generated ghost overlay before adding a fresh one
+        working = working.copy(
+            clips = working.clips.filterNot { it.title.endsWith("[AI Ghost]") },
+        )
+        if (plan.addGhostOverlay && v1IdsInOrder.isNotEmpty()) {
+            val anchor = working.clips.firstOrNull { it.id == v1IdsInOrder.first() }
+            val overlayTrackId = working.tracks.firstOrNull { it.type == TrackType.OVERLAY && !it.locked }?.id
+            if (anchor != null && overlayTrackId != null) {
+                val ghostDuration = (working.totalDurationMs.coerceAtMost(anchor.durationMs * 2L)).coerceIn(600L, 2_800L)
+                val ghostClip = anchor.copy(
+                    id = UUID.randomUUID().toString(),
+                    trackId = overlayTrackId,
+                    title = "${anchor.title.take(14)} [AI Ghost]",
+                    mediaType = TrackType.OVERLAY,
+                    startTimeMs = anchor.startTimeMs,
+                    durationMs = ghostDuration,
+                    transform = anchor.transform.copy(
+                        scaleX = 1.14f,
+                        scaleY = 1.14f,
+                        opacity = 0.42f,
+                        flipHorizontal = !anchor.transform.flipHorizontal,
+                        blendMode = BlendModeType.SCREEN,
+                    ),
+                    effects = listOf(
+                        EffectNode(type = EffectType.DREAMY_SOFT, intensity = 0.48f),
+                        EffectNode(type = EffectType.CHROMATIC_ABERRATION, intensity = 0.42f),
+                    ),
+                    keyframes = listOf(
+                        KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = 0L, value = 0.46f),
+                        KeyframePoint(property = KeyframeProperty.OPACITY, timeOffsetMs = ghostDuration, value = 0.08f),
+                    ),
+                )
+                working = working.copy(clips = working.clips + ghostClip)
+            }
+        }
+
+        // Master audio EQ preset across active audio / unmuted video tracks
+        val masteredClips = working.clips.map { clip ->
+            if ((clip.mediaType == TrackType.AUDIO || clip.mediaType == TrackType.VIDEO) && !clip.audioMix.muted) {
+                val m = clip.audioMix
+                val nextMix = when (plan.audioPreset) {
+                    "AMV Punch" -> m.copy(eq60HzDb = 4.5f, eq250HzDb = -2f, eq1kHzDb = 1.5f, eq4kHzDb = 3.5f, eq12kHzDb = 4f, limiterEnabled = true)
+                    "Deep Sub" -> m.copy(eq60HzDb = 6f, eq250HzDb = 2.5f, eq1kHzDb = -1f, eq4kHzDb = -1f, eq12kHzDb = 0f, limiterEnabled = true)
+                    "Vocal Clarity" -> m.copy(eq60HzDb = -5f, eq250HzDb = -1.5f, eq1kHzDb = 2.5f, eq4kHzDb = 4.5f, eq12kHzDb = 2f, limiterEnabled = true)
+                    "Lo-Fi Warm" -> m.copy(eq60HzDb = 2f, eq250HzDb = 3f, eq1kHzDb = 0f, eq4kHzDb = -3.5f, eq12kHzDb = -6f, reverbMix = 0.25f)
+                    "Arena Space" -> m.copy(eq60HzDb = 3f, eq250HzDb = 0f, eq1kHzDb = 1f, eq4kHzDb = 2.5f, eq12kHzDb = 3.5f, delayMix = 0.3f, reverbMix = 0.45f, limiterEnabled = true)
+                    else -> m.copy(limiterEnabled = true)
+                }
+                clip.copy(audioMix = nextMix)
+            } else {
+                clip
+            }
+        }
+        working = working.copy(clips = masteredClips)
+
+        // Optional opening hook title
+        val hookText = plan.hookCaptionText.trim()
+        if (hookText.isNotEmpty()) {
+            val textTrackId = working.tracks.firstOrNull { it.type == TrackType.TEXT && !it.locked }?.id
+            if (textTrackId != null) {
+                working = addClip(
+                    doc = working,
+                    trackId = textTrackId,
+                    title = hookText.take(20),
+                    mediaUri = null,
+                    mediaType = TrackType.TEXT,
+                    durationMs = 1_600L,
+                    atTimeMs = 0L,
+                    textConfig = TextLayerConfig(
+                        text = hookText,
+                        animationPreset = plan.captionPreset.ifBlank { "Manga Impact" },
+                        wordByWordCaptions = true,
+                        verticalPosition = "CENTER",
+                        fontSizeSp = 38f,
+                        accentColorHex = 0xFF00E5FF,
+                    ),
+                )
+            }
+        }
+
+        return working.copy(revision = working.revision + 1)
     }
 
     private fun isTrackLocked(doc: TimelineProjectDocument, trackId: String): Boolean =

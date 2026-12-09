@@ -1137,6 +1137,7 @@ private fun CreateProjectQuickDialog(
 @Composable
 fun KairoLabScreen(
     presets: List<UserPresetEntity>,
+    onOpenAiDirector: () -> Unit = {},
     onOpenAmvStudio: () -> Unit,
     onOpenEffectsCatalog: () -> Unit,
     onOpenStudioWithEffect: (EffectType) -> Unit,
@@ -1154,10 +1155,37 @@ fun KairoLabScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Kairo Lab", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "Experimental AMV beat engines, 50 OpenGL ES shaders, SFX synthesizer & preset stacks",
+                    "AI Auto-Director, AMV beat engines, 50 OpenGL ES shaders, SFX synthesizer & preset stacks",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        item {
+            Surface(
+                onClick = onOpenAiDirector,
+                shape = RoundedCornerShape(18.dp),
+                color = kairoColors.kairoCyan.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, kairoColors.kairoCyan.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth().testTag("lab_open_ai_director_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        KairoMetricBadge("1-TAP AI DIRECTOR", accent = kairoColors.kairoCyanDeep, icon = Icons.Rounded.AutoAwesome)
+                        Text("AI Auto-Director & Viral Recipes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Describe any vibe or tap presets like R34 Phonk Velocity for instant beat cuts, zoom blur, RGB split, ghost overlays & speed ramps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = kairoColors.kairoCyanDeep)
+                }
             }
         }
 

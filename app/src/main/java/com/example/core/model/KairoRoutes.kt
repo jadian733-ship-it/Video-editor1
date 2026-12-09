@@ -11,6 +11,7 @@ sealed interface KairoRoute {
         val projectId: String = "",
         val workspace: String = StudioWorkspace.EDIT.name,
         val amvMode: Boolean = false,
+        val openAiDirector: Boolean = false,
     ) : KairoRoute
 
     @Serializable

@@ -357,12 +357,14 @@ fun CapCutContextBottomToolbar(
     onOpenCoverMaker: () -> Unit = {},
     onOpenTeleprompter: () -> Unit = {},
     onOpenMaskCutout: () -> Unit = {},
+    onOpenAiDirector: () -> Unit = {},
 ) {
     val kairoColors = LocalKairoColors.current
 
     val rootActions = remember(hasSelection, densityMode) {
         when (densityMode) {
             WorkspaceDensityMode.BEGINNER -> listOf(
+                CapCutRailAction("ai_magic", "AI Magic", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenAiDirector() },
                 CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
                 CapCutRailAction("audio", "Music", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
                 CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
@@ -374,6 +376,7 @@ fun CapCutContextBottomToolbar(
             )
             WorkspaceDensityMode.STANDARD -> listOf(
                 CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+                CapCutRailAction("ai_magic", "AI Magic", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenAiDirector() },
                 CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
                 CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
                 CapCutRailAction("effects", "Effects", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
@@ -388,6 +391,7 @@ fun CapCutContextBottomToolbar(
             )
             WorkspaceDensityMode.EXPERT -> listOf(
                 CapCutRailAction("edit", "Edit", Icons.Outlined.ContentCut) { onCategoryChange(CapCutToolCategory.EDIT) },
+                CapCutRailAction("ai_magic", "AI Director", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenAiDirector() },
                 CapCutRailAction("audio", "Audio", Icons.Outlined.MusicNote) { onCategoryChange(CapCutToolCategory.AUDIO) },
                 CapCutRailAction("text", "Text", Icons.Outlined.Title) { onCategoryChange(CapCutToolCategory.TEXT) },
                 CapCutRailAction("effects", "FX Stack", Icons.Outlined.AutoAwesome) { onCategoryChange(CapCutToolCategory.EFFECTS) },
@@ -476,6 +480,7 @@ fun CapCutContextBottomToolbar(
             )
 
             CapCutToolCategory.AMV -> listOf(
+                CapCutRailAction("ai_viral", "AI Viral", Icons.Outlined.AutoAwesome, highlighted = true) { onOpenAiDirector() },
                 CapCutRailAction("beats_deck", "Beats deck", Icons.Rounded.Bolt, highlighted = true) { onOpenBeatHighlight() },
                 CapCutRailAction("pin_beat", "Pin beat", Icons.Rounded.Bolt) { onPinBeat() },
                 CapCutRailAction("beat_sync", "Auto-Cut", Icons.Rounded.GraphicEq) { onAutoBeatSync() },

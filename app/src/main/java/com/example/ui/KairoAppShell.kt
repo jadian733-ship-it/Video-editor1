@@ -467,6 +467,30 @@ fun KairoAppShell(
                         composable<KairoRoute.KairoLab> {
                             KairoLabScreen(
                                 presets = presets,
+                                onOpenAiDirector = {
+                                    val targetId = projects.firstOrNull()?.id
+                                    if (targetId != null) {
+                                        navController.navigate(
+                                            KairoRoute.Studio(
+                                                projectId = targetId,
+                                                workspace = StudioWorkspace.EDIT.name,
+                                                amvMode = true,
+                                                openAiDirector = true,
+                                            ),
+                                        )
+                                    } else {
+                                        mainViewModel.createNewProject("AI Viral Cut", AspectRatioPreset.RATIO_9_16, 60, true) { id ->
+                                            navController.navigate(
+                                                KairoRoute.Studio(
+                                                    projectId = id,
+                                                    workspace = StudioWorkspace.EDIT.name,
+                                                    amvMode = true,
+                                                    openAiDirector = true,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
                                 onOpenAmvStudio = { navController.navigate(KairoRoute.AmvStudio) },
                                 onOpenEffectsCatalog = { navController.navigate(KairoRoute.Effects) },
                                 onOpenStudioWithEffect = { fx ->
@@ -553,6 +577,7 @@ fun KairoAppShell(
                                     onCancelExport = mainViewModel::cancelExportJob,
                                     onOpenCommandPalette = { showCommandPalette = true },
                                     onRegisterPaletteCommands = { studioPaletteCommands = it },
+                                    initialOpenAiDirector = args.openAiDirector,
                                     onNavigateBack = { navController.popBackStack() },
                                     onStatusToast = mainViewModel::postBanner,
                                 )

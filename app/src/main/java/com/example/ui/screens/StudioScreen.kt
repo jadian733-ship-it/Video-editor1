@@ -124,6 +124,7 @@ fun StudioScreen(
     onCancelExport: (String) -> Unit,
     onOpenCommandPalette: () -> Unit,
     onRegisterPaletteCommands: (List<PaletteCommand>) -> Unit = {},
+    initialOpenAiDirector: Boolean = false,
     onNavigateBack: () -> Unit,
     onStatusToast: (String) -> Unit,
 ) {
@@ -133,6 +134,7 @@ fun StudioScreen(
     val restorePoints by viewModel.restorePoints.collectAsStateWithLifecycle()
     val voiceoverState by viewModel.voiceoverState.collectAsStateWithLifecycle()
     val composition by viewModel.composition.collectAsStateWithLifecycle()
+    val aiDirectorState by viewModel.aiDirectorState.collectAsStateWithLifecycle()
 
     var multiSelectMode by remember { mutableStateOf(false) }
     var showInspectorSheet by remember { mutableStateOf(false) }
@@ -160,10 +162,12 @@ fun StudioScreen(
     var showCoverMakerSheet by remember { mutableStateOf(false) }
     var showCanvasRatioSheet by remember { mutableStateOf(false) }
     var showTeleprompterSheet by remember { mutableStateOf(false) }
+    var showAiDirectorSheet by remember(initialOpenAiDirector) { mutableStateOf(initialOpenAiDirector) }
 
     BackHandler {
         when {
             customPickerRequest != null -> customPickerRequest = null
+            showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
             showAutoCaptionsSheet -> showAutoCaptionsSheet = false
             showVoiceFxSheet -> showVoiceFxSheet = false
@@ -361,6 +365,9 @@ fun StudioScreen(
                 },
                 PaletteCommand("studio_teleprompter", "Teleprompter & Voice Record", "Studio • Audio", "Alt+P") {
                     showTeleprompterSheet = true
+                },
+                PaletteCommand("studio_ai_director", "Kairo AI Auto-Director (1-Tap Viral Edits)", "Studio • AI Magic", "Ctrl+M") {
+                    showAiDirectorSheet = true
                 },
                 PaletteCommand("studio_export", "Open Export Sheet", "Studio • Export", "Ctrl+E") {
                     showExportSheet = true
@@ -849,6 +856,7 @@ fun StudioScreen(
                 onOpenCoverMaker = { showCoverMakerSheet = true },
                 onOpenTeleprompter = { showTeleprompterSheet = true },
                 onOpenMaskCutout = { openWorkspaceInspector(StudioWorkspace.COMPOSITION) },
+                onOpenAiDirector = { showAiDirectorSheet = true },
             )
         }
 
@@ -977,6 +985,22 @@ fun StudioScreen(
                     IconButton(onClick = { showKairoOrbSheet = false }, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close quick actions", tint = Color.White)
                     }
+                }
+
+                Button(
+                    onClick = {
+                        showKairoOrbSheet = false
+                        showAiDirectorSheet = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kairoColors.kairoCyan,
+                        contentColor = Color(0xFF07090C),
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("orb_open_ai_director_button"),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("AI Auto-Director & 1-Tap Viral Styles", fontWeight = FontWeight.Bold)
                 }
 
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1499,6 +1523,19 @@ fun StudioScreen(
             onStartRecord = viewModel::startVoiceoverRecording,
             onStopRecordAndInsert = viewModel::stopVoiceoverAndInsert,
             onDismiss = { showTeleprompterSheet = false },
+        )
+    }
+
+    if (showAiDirectorSheet) {
+        KairoAiDirectorSheet(
+            document = state.document,
+            aiState = aiDirectorState,
+            onAskAiDirector = viewModel::askAiDirector,
+            onApplyAiPlan = viewModel::applyAiDirectorPlan,
+            onApplyViralStyle = viewModel::applyOneTapViralStyle,
+            onImportClipsClick = launchVisualImport,
+            onClearAiState = viewModel::clearAiDirectorState,
+            onDismiss = { showAiDirectorSheet = false },
         )
     }
 }

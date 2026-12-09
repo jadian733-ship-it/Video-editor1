@@ -1,13 +1,17 @@
 package com.example.ui.viewmodel
 
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import com.example.KairoAppContainer
+import com.example.ai.AiDirectorUiState
 import com.example.core.diagnostics.ProjectPortabilityReport
+import com.example.core.model.AiDirectorPlan
 import com.example.core.model.AnimationBlueprintPayload
 import com.example.core.model.AspectRatioPreset
 import com.example.core.model.AudioMixConfig
@@ -18,6 +22,7 @@ import com.example.core.model.EffectType
 import com.example.core.model.ExportResolution
 import com.example.core.model.ExportSettings
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KairoViralStyles
 import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.MaskConfig
@@ -39,9 +44,11 @@ import com.example.media.AudioAnalysisHelper
 import com.example.media.SfxPreset
 import com.example.media.SfxSynthesizer
 import com.example.media.VoiceoverState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -133,11 +140,15 @@ class StudioViewModel(
     private val _playheadMs = MutableStateFlow(0L)
     val playheadMs: StateFlow<Long> = _playheadMs.asStateFlow()
 
+    private val _aiDirectorState = MutableStateFlow<AiDirectorUiState>(AiDirectorUiState.Idle)
+    val aiDirectorState: StateFlow<AiDirectorUiState> = _aiDirectorState.asStateFlow()
+
     private val undoStack = ArrayDeque<TimelineHistoryEntry>()
     private val redoStack = ArrayDeque<TimelineHistoryEntry>()
     private var autosaveJob: Job? = null
     private var compositionBuildJob: Job? = null
     private var diagnosticsJob: Job? = null
+    private var aiDirectorJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -1547,5 +1558,70 @@ class StudioViewModel(
             }
             _composition.value = built
         }
+    }
+
+    // --- Kairo AI Auto-Director & Effortless Viral Styles ---
+
+    fun askAiDirector(goal: String) {
+        aiDirectorJob?.cancel()
+        aiDirectorJob = viewModelScope.launch {
+            _aiDirectorState.value = AiDirectorUiState.Loading("Inspecting your clips & beat markers...")
+            try {
+                val doc = _uiState.value.document
+                val previewBitmap = withContext(Dispatchers.IO) {
+                    val thumbPath = assets.value.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+                    if (thumbPath != null && File(thumbPath).exists()) {
+                        runCatching { BitmapFactory.decodeFile(thumbPath) }.getOrNull()
+                    } else null
+                }
+                val (plan, modelUsed) = container.aiDirector.generateEditPlan(
+                    userGoal = goal,
+                    document = doc,
+                    previewBitmap = previewBitmap,
+                    onStreamProgress = { chars ->
+                        _aiDirectorState.value = AiDirectorUiState.Streaming(
+                            streamedChars = chars,
+                            stage = "Designing cuts, curves & shaders...",
+                        )
+                    },
+                )
+                previewBitmap?.recycle()
+                _aiDirectorState.value = AiDirectorUiState.Success(plan = plan, modelUsed = modelUsed)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("StudioViewModel", "AI Director timed out", e)
+                _aiDirectorState.value = AiDirectorUiState.Error("AI Director timed out. Please try again or tap a 1-tap style below.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("StudioViewModel", "AI Director failed", e)
+                _aiDirectorState.value = AiDirectorUiState.Error(
+                    e.localizedMessage ?: "Could not reach AI Director. Check network and retry.",
+                )
+            }
+        }
+    }
+
+    fun applyAiDirectorPlan(plan: AiDirectorPlan) {
+        val next = TimelineEngine.applyAiDirectorPlan(_uiState.value.document, plan)
+        commitDocument(next, actionLabel = "AI: ${plan.editTitle.take(20)}")
+        next.clips.firstOrNull { it.trackId == "track_v1" }?.let { selectClip(it.id) }
+        _uiState.value = _uiState.value.copy(
+            statusNotice = "Applied AI Edit '${plan.editTitle}' (${plan.shaderEffects.size} shaders + ${plan.speedRampPreset} velocity)",
+        )
+    }
+
+    fun applyOneTapViralStyle(styleId: String) {
+        val recipe = KairoViralStyles.findById(styleId)
+        val next = TimelineEngine.applyViralStylePreset(_uiState.value.document, recipe.id)
+        commitDocument(next, actionLabel = "Style: ${recipe.title}")
+        next.clips.firstOrNull { it.trackId == "track_v1" }?.let { selectClip(it.id) }
+        _uiState.value = _uiState.value.copy(
+            statusNotice = "Applied '${recipe.title}' (${recipe.speedRampPreset} velocity + ${recipe.shaderEffects.size} shaders) — tap Undo anytime",
+        )
+    }
+
+    fun clearAiDirectorState() {
+        aiDirectorJob?.cancel()
+        _aiDirectorState.value = AiDirectorUiState.Idle
     }
 }

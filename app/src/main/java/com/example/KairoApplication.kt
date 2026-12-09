@@ -6,6 +6,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.ai.KairoAiDirector
 import com.example.auth.KairoAuthManager
 import com.example.core.diagnostics.DeviceDiagnosticsEngine
 import com.example.data.local.KairoDatabase
@@ -37,6 +38,7 @@ class KairoAppContainer(application: Application) {
     val voiceoverRecorder: VoiceoverRecorder by lazy { VoiceoverRecorder(application) }
     val pluginSandboxEngine: PluginSandboxEngine by lazy { PluginSandboxEngine(database.pluginDao(), database.auditLogDao()) }
     val releasesUpdater: GitHubReleasesUpdater by lazy { GitHubReleasesUpdater(application) }
+    val aiDirector: KairoAiDirector by lazy { KairoAiDirector() }
 
     val firestoreDb: FirebaseFirestore by lazy {
         FirebaseFirestore.getInstance(application.getString(R.string.firestore_database_id))

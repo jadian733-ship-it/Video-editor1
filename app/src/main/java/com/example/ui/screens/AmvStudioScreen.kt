@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -124,6 +125,7 @@ fun AmvStudioScreen(
     val restorePoints by viewModel.restorePoints.collectAsStateWithLifecycle()
     val voiceoverState by viewModel.voiceoverState.collectAsStateWithLifecycle()
     val composition by viewModel.composition.collectAsStateWithLifecycle()
+    val aiDirectorState by viewModel.aiDirectorState.collectAsStateWithLifecycle()
 
     var multiSelect by remember { mutableStateOf(false) }
     var bpm by remember(state.document.bpm) { mutableFloatStateOf(state.document.bpm) }
@@ -139,10 +141,12 @@ fun AmvStudioScreen(
     var showAutoCaptionsSheet by remember { mutableStateOf(false) }
     var showVoiceFxSheet by remember { mutableStateOf(false) }
     var showCoverMakerSheet by remember { mutableStateOf(false) }
+    var showAiDirectorSheet by remember { mutableStateOf(false) }
 
     BackHandler {
         when {
             customPickerRequest != null -> customPickerRequest = null
+            showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
             showAutoCaptionsSheet -> showAutoCaptionsSheet = false
             showVoiceFxSheet -> showVoiceFxSheet = false
@@ -241,6 +245,9 @@ fun AmvStudioScreen(
                 },
                 PaletteCommand("amv_normalise", "Normalise Clip Audio (-1 dBFS)", "AMV • Audio", "Alt+N") {
                     viewModel.normaliseSelectedAudio()
+                },
+                PaletteCommand("amv_ai_director", "AI Auto-Director & Viral Styles", "AMV • AI Magic", "Ctrl+M") {
+                    showAiDirectorSheet = true
                 },
                 PaletteCommand("amv_export", "Jump to Export & Render Queue", "AMV • Export", "Ctrl+E") {
                     viewModel.selectWorkspace(StudioWorkspace.EXPORT)
@@ -452,6 +459,19 @@ fun AmvStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Button(
+                            onClick = { showAiDirectorSheet = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = kairoColors.kairoCyan,
+                                contentColor = Color(0xFF07090C),
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("amv_ai_director_button"),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("AI Magic", fontWeight = FontWeight.Bold)
+                        }
                         FilterChip(
                             selected = showBeatDeck,
                             onClick = { showBeatDeck = !showBeatDeck },
@@ -990,6 +1010,19 @@ fun AmvStudioScreen(
             coverThumbPath = coverThumbPath,
             onSaveCover = viewModel::saveProjectCover,
             onDismiss = { showCoverMakerSheet = false },
+        )
+    }
+
+    if (showAiDirectorSheet) {
+        KairoAiDirectorSheet(
+            document = state.document,
+            aiState = aiDirectorState,
+            onAskAiDirector = viewModel::askAiDirector,
+            onApplyAiPlan = viewModel::applyAiDirectorPlan,
+            onApplyViralStyle = viewModel::applyOneTapViralStyle,
+            onImportClipsClick = launchVisualImport,
+            onClearAiState = viewModel::clearAiDirectorState,
+            onDismiss = { showAiDirectorSheet = false },
         )
     }
 }

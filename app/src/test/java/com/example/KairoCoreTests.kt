@@ -1,11 +1,15 @@
 package com.example
 
+import com.example.core.model.AiDirectorPlan
 import com.example.core.model.AnimationBlueprintPayload
+import com.example.core.model.AspectRatioPreset
 import com.example.core.model.AudioMixConfig
+import com.example.core.model.BlendModeType
 import com.example.core.model.ClipTransform
 import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
 import com.example.core.model.InterpolationMode
+import com.example.core.model.KairoViralStyles
 import com.example.core.model.KeyframePoint
 import com.example.core.model.KeyframeProperty
 import com.example.core.model.SpeedRampPoint
@@ -416,5 +420,82 @@ class KairoCoreTests {
         assertEquals("Normal", WorkspaceDensityMode.STANDARD.label)
         assertEquals("Advanced", WorkspaceDensityMode.EXPERT.label)
         assertTrue(WorkspaceDensityMode.entries.all { it.description.isNotBlank() })
+    }
+
+    @Test
+    fun `one-tap R34 Phonk Velocity viral recipe builds beat cuts, mirror flips, shaders, ghost overlay, and EQ`() {
+        assertEquals(6, KairoViralStyles.recipes.size)
+        val r34 = KairoViralStyles.findById("R34_PHONK_VELOCITY")
+        assertEquals("R34_PHONK_VELOCITY", r34.id)
+
+        var doc = TimelineProjectDocument(title = "Skyline Raw")
+        doc = TimelineEngine.addClip(doc, "track_v1", "R34 Run", "file:///r34.mp4", TrackType.VIDEO, 4_000L, atTimeMs = 0L)
+        doc = TimelineEngine.addClip(doc, "track_a1", "Phonk Beat", "file:///phonk.wav", TrackType.AUDIO, 4_000L, atTimeMs = 0L)
+
+        val edited = TimelineEngine.applyViralStylePreset(doc, "R34_PHONK_VELOCITY")
+        assertEquals(AspectRatioPreset.RATIO_9_16, edited.aspectRatio)
+        assertEquals(60, edited.targetFps)
+        assertTrue(edited.markers.count { it.isBeatMarker } >= 3)
+
+        val v1Clips = edited.clips.filter { it.trackId == "track_v1" }.sortedBy { it.startTimeMs }
+        assertTrue("Expected beat-synced cuts from 4s clip", v1Clips.size >= 4)
+        assertFalse(v1Clips[0].transform.flipHorizontal)
+        assertTrue("Expected alternating horizontal mirror flip", v1Clips[1].transform.flipHorizontal)
+        assertTrue(v1Clips.all { it.speedRamp.isNotEmpty() })
+        assertTrue(v1Clips.first().effects.any { it.type == EffectType.ZOOM_BLUR })
+        assertTrue(v1Clips.first().effects.any { it.type == EffectType.CHROMATIC_ABERRATION })
+        assertTrue(v1Clips.first().effects.any { it.type == EffectType.VIGNETTE })
+        assertEquals("Midnight", v1Clips.first().colourGrade.lutName)
+
+        val ghostOverlay = edited.clips.firstOrNull { it.trackId == "track_overlay" && it.title.endsWith("[AI Ghost]") }
+        assertTrue("Expected translucent ghost double-exposure overlay", ghostOverlay != null)
+        assertEquals(BlendModeType.SCREEN, ghostOverlay!!.transform.blendMode)
+
+        // Applying again replaces ghost cleanly instead of stacking duplicates
+        val reapplied = TimelineEngine.applyViralStylePreset(edited, "R34_PHONK_VELOCITY")
+        assertEquals(1, reapplied.clips.count { it.title.endsWith("[AI Ghost]") })
+
+        val audioClip = edited.clips.first { it.trackId == "track_a1" }
+        assertTrue(audioClip.audioMix.eq60HzDb >= 4f)
+        assertTrue(audioClip.audioMix.limiterEnabled)
+    }
+
+    @Test
+    fun `ai director plan applies custom title, hook caption, aspect ratio, and shaders`() {
+        var doc = TimelineProjectDocument(title = "Original")
+        doc = TimelineEngine.addClip(doc, "track_v1", "Drift", "file:///drift.mp4", TrackType.VIDEO, 3_000L, atTimeMs = 0L)
+
+        val customPlan = AiDirectorPlan(
+            editTitle = "Midnight GT-R Drop",
+            summary = "Rapid beat drop with RGB split and hook title",
+            aspectRatio = "16:9",
+            targetBpm = 140,
+            cutIntensity = "BALANCED",
+            useBeatCuts = true,
+            addBeatFlash = true,
+            alternateMirrorFlips = false,
+            addGhostOverlay = false,
+            speedRampPreset = "Montage",
+            motionPreset = "Ken Burns In",
+            shaderEffects = listOf("RGB_SPLIT", "HALATION"),
+            transitionName = "Glitch",
+            moodLutName = "Cyber",
+            contrast = 1.25,
+            saturation = 0.9,
+            audioPreset = "Deep Sub",
+            hookCaptionText = "SKYLINE R34",
+            captionPreset = "Manga Impact",
+        )
+
+        val applied = TimelineEngine.applyAiDirectorPlan(doc, customPlan)
+        assertEquals("Midnight GT-R Drop", applied.title)
+        assertEquals(AspectRatioPreset.RATIO_16_9, applied.aspectRatio)
+        val firstV1 = applied.clips.first { it.trackId == "track_v1" }
+        assertTrue(firstV1.effects.any { it.type == EffectType.RGB_SPLIT })
+        assertTrue(firstV1.effects.any { it.type == EffectType.HALATION })
+        assertEquals("Cyber", firstV1.colourGrade.lutName)
+        assertFalse(firstV1.transform.flipHorizontal)
+        assertTrue(applied.clips.any { it.trackId == "track_text" && it.textConfig?.text == "SKYLINE R34" })
+        assertEquals(0, applied.clips.count { it.title.endsWith("[AI Ghost]") })
     }
 }
