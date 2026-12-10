@@ -617,29 +617,31 @@ fun KairoAppShell(
                         }
 
                         composable<KairoRoute.Effects> {
-                            EffectsCatalogScreen(
-                                presets = presets,
-                                onTogglePresetFavorite = mainViewModel::togglePresetFavorite,
-                                onCreateProjectWithEffect = { fx ->
-                                    mainViewModel.createNewProject("${fx.displayName} Test", AspectRatioPreset.RATIO_9_16, 30, false) { id ->
-                                        navController.navigate(
-                                            KairoRoute.Studio(projectId = id, workspace = StudioWorkspace.EFFECTS.name, amvMode = false),
-                                        )
-                                    }
-                                },
-                                onCreateProjectWithViralEffect = { viralFx ->
-                                    mainViewModel.createNewProject(viralFx.name, AspectRatioPreset.RATIO_9_16, 60, false) { id ->
-                                        navController.navigate(
-                                            KairoRoute.Studio(
-                                                projectId = id,
-                                                workspace = StudioWorkspace.EFFECTS.name,
-                                                amvMode = false,
-                                                initialViralEffectId = viralFx.id,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
+                            KairoTheme(darkTheme = true) {
+                                EffectsCatalogScreen(
+                                    presets = presets,
+                                    onTogglePresetFavorite = mainViewModel::togglePresetFavorite,
+                                    onCreateProjectWithEffect = { fx ->
+                                        mainViewModel.createNewProject("${fx.displayName} Test", AspectRatioPreset.RATIO_9_16, 30, false) { id ->
+                                            navController.navigate(
+                                                KairoRoute.Studio(projectId = id, workspace = StudioWorkspace.EFFECTS.name, amvMode = false),
+                                            )
+                                        }
+                                    },
+                                    onCreateProjectWithViralEffect = { viralFx ->
+                                        mainViewModel.createNewProject(viralFx.name, AspectRatioPreset.RATIO_9_16, 60, false) { id ->
+                                            navController.navigate(
+                                                KairoRoute.Studio(
+                                                    projectId = id,
+                                                    workspace = StudioWorkspace.EFFECTS.name,
+                                                    amvMode = false,
+                                                    initialViralEffectId = viralFx.id,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                         }
 
                         composable<KairoRoute.Discover> {
@@ -803,6 +805,8 @@ fun KairoAppShell(
         val combinedCommands = remember(isInEditorRoute, studioPaletteCommands, globalCommands) {
             if (isInEditorRoute) studioPaletteCommands + globalCommands else globalCommands
         }
-        CommandPaletteDialog(commands = combinedCommands, onDismiss = { showCommandPalette = false })
+        KairoTheme(darkTheme = isInEditorRoute || hubDarkMode) {
+            CommandPaletteDialog(commands = combinedCommands, onDismiss = { showCommandPalette = false })
+        }
     }
 }

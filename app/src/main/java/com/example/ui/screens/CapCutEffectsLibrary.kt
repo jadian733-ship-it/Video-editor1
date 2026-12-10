@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -45,6 +52,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -59,7 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -78,18 +85,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.model.EffectCategory
+import com.example.R
 import com.example.core.model.EffectNode
 import com.example.core.model.EffectType
 import com.example.core.model.KairoViralEffectsCatalog
@@ -98,8 +112,15 @@ import com.example.core.model.ViralEffectPreset
 import com.example.core.model.ViralEffectTab
 import com.example.data.local.UserPresetEntity
 import com.example.ui.theme.LocalKairoColors
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+enum class EffectPreviewSubject(val label: String) {
+    AUTO("Auto"),
+    HUMAN("Person"),
+    BUILDING("City"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,6 +145,7 @@ fun CapCutEffectsLibrarySheet(
     var searchQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf<ViralEffectTab?>(ViralEffectTab.TRENDING) }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var previewSubject by remember { mutableStateOf(EffectPreviewSubject.AUTO) }
     var addAsAdjustmentLayer by remember { mutableStateOf(selectedClip == null) }
     var stackMode by remember { mutableStateOf(false) }
 
@@ -360,7 +382,7 @@ fun CapCutEffectsLibrarySheet(
 
                 HorizontalDivider(color = Color(0xFF20222A), thickness = 1.dp)
 
-                // Sub-bar: showing count + None/Clear quick button
+                // Sub-bar: showing count + Subject Switcher (Auto / Person / City) + None/Clear
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -370,31 +392,44 @@ fun CapCutEffectsLibrarySheet(
                 ) {
                     Text(
                         text = if (favoritesOnly) {
-                            "${matchingEffects.size} saved effect(s)"
+                            "${matchingEffects.size} saved"
                         } else if (searchQuery.isNotBlank()) {
-                            "${matchingEffects.size} matches across ${KairoViralEffectsCatalog.totalCount} effects"
+                            "${matchingEffects.size} matches"
                         } else {
-                            "${selectedTab?.label ?: "All Effects"} • ${matchingEffects.size} viral FX"
+                            "${selectedTab?.label ?: "All"} • ${matchingEffects.size} FX"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF8C909C),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    if (activeClipEffects.isNotEmpty()) {
-                        Text(
-                            text = "None / Clear",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFEF4444),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onClearAllEffects() }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .testTag("capcut_fx_clear_all"),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        EffectSubjectPillSwitcher(
+                            subject = previewSubject,
+                            accent = kairoColors.kairoCyan,
+                            onSelect = { previewSubject = it },
                         )
+                        if (activeClipEffects.isNotEmpty()) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFEF4444),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onClearAllEffects() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("capcut_fx_clear_all"),
+                            )
+                        }
                     }
                 }
 
-                // 4. CapCut 4-Column Effects Grid (1,000+ viral effects rendered lazily)
+                // 4. CapCut 4-Column Effects Grid (1,000+ viral effects rendered lazily on real human/building previews)
                 if (matchingEffects.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -416,7 +451,7 @@ fun CapCutEffectsLibrarySheet(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 82.dp),
+                        columns = GridCells.Adaptive(minSize = 84.dp),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -430,6 +465,7 @@ fun CapCutEffectsLibrarySheet(
                                 (activeClipEffects.any { it.type == fx.primaryType } && activeViralEffectId == null && fx.id.startsWith("fx_"))
                             CapCutViralEffectGridTile(
                                 effect = fx,
+                                previewSubject = previewSubject,
                                 isSelected = isSelected,
                                 isFavorite = fx.id in favoriteEffectIds,
                                 accentCyan = kairoColors.kairoCyan,
@@ -532,6 +568,7 @@ fun CapCutStandaloneEffectsLibrary(
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf<ViralEffectTab?>(ViralEffectTab.TRENDING) }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var previewSubject by remember { mutableStateOf(EffectPreviewSubject.AUTO) }
     var localFavorites by remember {
         mutableStateOf(setOf("fx_diamond_zoom", "fx_r34_phonk_zoom", "fx_chrom_edge_split", "fx_manga_impact_cut"))
     }
@@ -577,28 +614,38 @@ fun CapCutStandaloneEffectsLibrary(
                         color = kairoColors.kairoCyan,
                     )
                 }
-                Surface(
-                    onClick = { favoritesOnly = !favoritesOnly },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (favoritesOnly) kairoColors.kairoCyan.copy(alpha = 0.18f) else Color(0xFF1A1C24),
-                    border = BorderStroke(1.dp, if (favoritesOnly) kairoColors.kairoCyan else Color(0xFF2B2E39)),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    EffectSubjectPillSwitcher(
+                        subject = previewSubject,
+                        accent = kairoColors.kairoCyan,
+                        onSelect = { previewSubject = it },
+                    )
+                    Surface(
+                        onClick = { favoritesOnly = !favoritesOnly },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (favoritesOnly) kairoColors.kairoCyan.copy(alpha = 0.18f) else Color(0xFF1A1C24),
+                        border = BorderStroke(1.dp, if (favoritesOnly) kairoColors.kairoCyan else Color(0xFF2B2E39)),
                     ) {
-                        Icon(
-                            if (favoritesOnly) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = null,
-                            tint = if (favoritesOnly) kairoColors.kairoCyan else Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Saved (${localFavorites.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                if (favoritesOnly) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = null,
+                                tint = if (favoritesOnly) kairoColors.kairoCyan else Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "${localFavorites.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
             }
@@ -729,6 +776,7 @@ fun CapCutStandaloneEffectsLibrary(
             items(matchingEffects, key = { it.id }) { fx ->
                 CapCutViralEffectGridTile(
                     effect = fx,
+                    previewSubject = previewSubject,
                     isSelected = selectedPreviewFx?.id == fx.id,
                     isFavorite = fx.id in localFavorites,
                     accentCyan = kairoColors.kairoCyan,
@@ -848,8 +896,52 @@ private fun CapCutCategoryTabItem(
 }
 
 @Composable
+private fun EffectSubjectPillSwitcher(
+    subject: EffectPreviewSubject,
+    accent: Color,
+    onSelect: (EffectPreviewSubject) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF1B1D24))
+            .border(1.dp, Color(0xFF282B36), RoundedCornerShape(8.dp))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EffectPreviewSubject.entries.forEach { option ->
+            val selected = subject == option
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (selected) accent.copy(alpha = 0.2f) else Color.Transparent)
+                    .clickable { onSelect(option) }
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .testTag("fx_subject_${option.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (option == EffectPreviewSubject.HUMAN) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = if (selected) accent else Color(0xFF9EA2AF), modifier = Modifier.size(11.dp))
+                } else if (option == EffectPreviewSubject.BUILDING) {
+                    Icon(Icons.Rounded.Apartment, contentDescription = null, tint = if (selected) accent else Color(0xFF9EA2AF), modifier = Modifier.size(11.dp))
+                }
+                Text(
+                    text = option.label,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) accent else Color(0xFF9EA2AF),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CapCutViralEffectGridTile(
     effect: ViralEffectPreset,
+    previewSubject: EffectPreviewSubject,
     isSelected: Boolean,
     isFavorite: Boolean,
     accentCyan: Color,
@@ -876,7 +968,12 @@ private fun CapCutViralEffectGridTile(
                     shape = RoundedCornerShape(12.dp),
                 ),
         ) {
-            CapCutEffectTileArt(effect = effect, modifier = Modifier.fillMaxSize())
+            CapCutEffectTileArt(
+                effect = effect,
+                previewSubject = previewSubject,
+                isSelected = isSelected,
+                modifier = Modifier.fillMaxSize(),
+            )
 
             // Tiny HOT / NEW badge (top-left)
             effect.badge?.let { badgeLabel ->
@@ -923,14 +1020,14 @@ private fun CapCutViralEffectGridTile(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0x880B0C10))
+                    .background(Color(0x9907080B))
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = effect.subTag,
                     fontSize = 9.sp,
-                    color = Color(0xFFD6DAE4),
+                    color = Color(0xFFE5E7EB),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -949,86 +1046,322 @@ private fun CapCutViralEffectGridTile(
     }
 }
 
+private fun chooseSampleDrawable(effect: ViralEffectPreset, subject: EffectPreviewSubject): Int {
+    val useHuman = when (subject) {
+        EffectPreviewSubject.HUMAN -> true
+        EffectPreviewSubject.BUILDING -> false
+        EffectPreviewSubject.AUTO -> when (effect.tab) {
+            ViralEffectTab.BODY_BEAT, ViralEffectTab.NIGHTCLUB -> true
+            ViralEffectTab.LENS, ViralEffectTab.GLITCH, ViralEffectTab.DISTORTION ->
+                abs(effect.id.hashCode()) % 3 == 0
+            ViralEffectTab.ANIME_AMV ->
+                effect.name.contains("Hero", ignoreCase = true) ||
+                    effect.name.contains("Portrait", ignoreCase = true) ||
+                    abs(effect.id.hashCode()) % 2 == 0
+            else -> abs(effect.id.hashCode()) % 2 == 0
+        }
+    }
+    return if (useHuman) {
+        R.drawable.img_fx_sample_human_1796931741741
+    } else {
+        R.drawable.img_fx_sample_building_1796931741925
+    }
+}
+
+private fun buildEffectPreviewColorFilter(effect: ViralEffectPreset): ColorFilter {
+    val c1 = Color(effect.accentColorHex)
+    val c2 = Color(effect.secondaryColorHex)
+    val m = ColorMatrix()
+
+    when (effect.primaryType) {
+        EffectType.HALFTONE_MANGA, EffectType.CROSS_HATCH, EffectType.OLD_CINEMA -> {
+            m.setToSaturation(0.08f)
+            val contrast = 1.32f
+            val t = (1f - contrast) * 128f
+            m.timesAssign(
+                ColorMatrix(
+                    floatArrayOf(
+                        contrast, 0f, 0f, 0f, t,
+                        0f, contrast, 0f, 0f, t,
+                        0f, 0f, contrast, 0f, t,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+        EffectType.NEGATIVE -> {
+            m.set(
+                ColorMatrix(
+                    floatArrayOf(
+                        -1f, 0f, 0f, 0f, 255f,
+                        0f, -1f, 0f, 0f, 255f,
+                        0f, 0f, -1f, 0f, 255f,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+        EffectType.SUNSET_WARM -> {
+            m.setToScale(1.22f, 1.03f, 0.80f, 1f)
+        }
+        EffectType.VHS_TAPE, EffectType.SCANLINES -> {
+            m.setToSaturation(1.18f)
+            m.timesAssign(ColorMatrix().apply { setToScale(1.06f, 0.96f, 1.12f, 1f) })
+        }
+        EffectType.THERMAL -> {
+            m.set(
+                ColorMatrix(
+                    floatArrayOf(
+                        1.45f, 0.35f, -0.35f, 0f, 22f,
+                        0.15f, 0.85f, 0.15f, 0f, -12f,
+                        -0.25f, 0.10f, 1.40f, 0f, 34f,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+        EffectType.CYBER_GRID, EffectType.VAPORWAVE, EffectType.RGB_SPLIT -> {
+            m.setToSaturation(1.26f)
+            m.timesAssign(
+                ColorMatrix().apply {
+                    setToScale(
+                        0.88f + c1.red * 0.34f,
+                        0.88f + c2.green * 0.25f,
+                        0.92f + c2.blue * 0.35f,
+                        1f,
+                    )
+                },
+            )
+        }
+        else -> {
+            val boost = if (effect.tab == ViralEffectTab.ANIME_AMV) 1.24f else 1.12f
+            m.setToSaturation(boost)
+            m.timesAssign(
+                ColorMatrix().apply {
+                    setToScale(
+                        0.92f + c1.red * 0.24f,
+                        0.92f + c1.green * 0.22f,
+                        0.92f + c2.blue * 0.24f,
+                        1f,
+                    )
+                },
+            )
+        }
+    }
+    return ColorFilter.colorMatrix(m)
+}
+
 @Composable
 private fun CapCutEffectTileArt(
     effect: ViralEffectPreset,
+    previewSubject: EffectPreviewSubject,
+    isSelected: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val sampleRes = remember(effect.id, effect.tab, previewSubject) {
+        chooseSampleDrawable(effect, previewSubject)
+    }
+    val colorFilter = remember(effect.id, effect.primaryType, effect.accentColorHex, effect.secondaryColorHex) {
+        buildEffectPreviewColorFilter(effect)
+    }
     val c1 = Color(effect.accentColorHex)
     val c2 = Color(effect.secondaryColorHex)
-    Canvas(modifier = modifier) {
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(c1.copy(alpha = 0.34f), Color(0xFF14161D), c2.copy(alpha = 0.32f)),
+
+    // Only animate the selected tile so scrolling 1,090 effects stays locked at 60fps
+    val selectedPulse = if (isSelected) {
+        val transition = rememberInfiniteTransition(label = "fx_selected_pulse")
+        val pulse by transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 720),
+                repeatMode = RepeatMode.Reverse,
             ),
+            label = "fx_scale",
         )
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val minDim = minOf(size.width, size.height)
+        pulse
+    } else {
+        1.0f
+    }
 
-        when (effect.tab) {
-            ViralEffectTab.TRENDING, ViralEffectTab.BODY_BEAT -> {
-                // Radial speed burst + diamond core
-                for (i in 0 until 8) {
-                    val angle = (i * 45.0) * Math.PI / 180.0
-                    val r1 = minDim * 0.16f
-                    val r2 = minDim * 0.42f
-                    drawLine(
-                        color = if (i % 2 == 0) c1.copy(alpha = 0.85f) else c2.copy(alpha = 0.7f),
-                        start = Offset(cx + (cos(angle) * r1).toFloat(), cy + (sin(angle) * r1).toFloat()),
-                        end = Offset(cx + (cos(angle) * r2).toFloat(), cy + (sin(angle) * r2).toFloat()),
-                        strokeWidth = 2.4f,
+    val staticZoom = remember(effect.id, effect.primaryType) {
+        when (effect.primaryType) {
+            EffectType.ZOOM_BLUR -> 1.14f
+            EffectType.FISHEYE_WIDE -> 1.10f
+            EffectType.CHROMATIC_ABERRATION, EffectType.RGB_SPLIT -> 1.05f
+            else -> 1.02f
+        }
+    }
+
+    Box(modifier = modifier) {
+        // Real photo of Human or Building with effect color grade applied
+        Image(
+            painter = painterResource(id = sampleRes),
+            contentDescription = effect.name,
+            contentScale = ContentScale.Crop,
+            colorFilter = colorFilter,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = staticZoom * selectedPulse
+                    scaleX = s
+                    scaleY = s
+                },
+        )
+
+        // Ghost RGB offset layer for Chromatic / Glitch / Vaporwave effects
+        if (effect.primaryType == EffectType.RGB_SPLIT ||
+            effect.primaryType == EffectType.CHROMATIC_ABERRATION ||
+            effect.primaryType == EffectType.VAPORWAVE ||
+            effect.tab == ViralEffectTab.GLITCH
+        ) {
+            Image(
+                painter = painterResource(id = sampleRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.tint(c1.copy(alpha = 0.28f), BlendMode.Screen),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = 7f
+                        translationY = -3f
+                        scaleX = staticZoom
+                        scaleY = staticZoom
+                    },
+            )
+            Image(
+                painter = painterResource(id = sampleRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.tint(c2.copy(alpha = 0.24f), BlendMode.Screen),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = -7f
+                        translationY = 3f
+                        scaleX = staticZoom
+                        scaleY = staticZoom
+                    },
+            )
+        }
+
+        // Crisp lightweight shader overlay demonstrating the effect optically in action
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val minDim = minOf(size.width, size.height)
+
+            when {
+                effect.primaryType == EffectType.VHS_TAPE ||
+                    effect.primaryType == EffectType.SCANLINES ||
+                    effect.primaryType == EffectType.OLD_CINEMA ||
+                    effect.tab == ViralEffectTab.RETRO -> {
+                    for (row in 1..9) {
+                        val y = size.height * (row / 10f)
+                        drawLine(
+                            color = Color.Black.copy(alpha = 0.26f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.6f,
+                        )
+                    }
+                    // Vintage 4:3 letterbox vignette
+                    drawRect(
+                        color = c1.copy(alpha = 0.22f),
+                        style = Stroke(width = 3f),
                     )
                 }
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.85f),
-                    radius = minDim * 0.14f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.5f),
-                )
-            }
 
-            ViralEffectTab.GLITCH -> {
-                // Offset RGB bars & chromatic rings
-                drawCircle(color = Color(0xFF00E5FF).copy(alpha = 0.7f), radius = minDim * 0.22f, center = Offset(cx - 6f, cy), style = Stroke(3f))
-                drawCircle(color = Color(0xFFFF2E63).copy(alpha = 0.7f), radius = minDim * 0.22f, center = Offset(cx + 6f, cy), style = Stroke(3f))
-                drawLine(color = Color.White.copy(alpha = 0.6f), start = Offset(0f, cy - 10f), end = Offset(size.width * 0.65f, cy - 10f), strokeWidth = 2.5f)
-                drawLine(color = c1.copy(alpha = 0.75f), start = Offset(size.width * 0.3f, cy + 12f), end = Offset(size.width, cy + 12f), strokeWidth = 2.5f)
-            }
-
-            ViralEffectTab.RETRO, ViralEffectTab.TEXTURE -> {
-                // Scanline bands + film frame
-                for (row in 1..6) {
-                    val y = size.height * (row / 7f)
-                    drawLine(color = Color.White.copy(alpha = 0.18f), start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 1.6f)
-                }
-                drawCircle(color = c1.copy(alpha = 0.7f), radius = minDim * 0.23f, center = Offset(cx, cy), style = Stroke(2.5f))
-            }
-
-            ViralEffectTab.LENS, ViralEffectTab.LIGHT -> {
-                // Halo bloom rings + anamorphic flare streak
-                drawCircle(color = c1.copy(alpha = 0.32f), radius = minDim * 0.32f, center = Offset(cx, cy))
-                drawCircle(color = Color.White.copy(alpha = 0.85f), radius = minDim * 0.12f, center = Offset(cx, cy))
-                drawLine(color = c1.copy(alpha = 0.85f), start = Offset(size.width * 0.1f, cy), end = Offset(size.width * 0.9f, cy), strokeWidth = 3f)
-            }
-
-            ViralEffectTab.ANIME_AMV -> {
-                // High-contrast impact shards
-                for (i in 0 until 12) {
-                    val angle = (i * 30.0) * Math.PI / 180.0
-                    drawLine(
-                        color = if (i % 3 == 0) Color.White.copy(alpha = 0.9f) else c2.copy(alpha = 0.75f),
-                        start = Offset(cx + (cos(angle) * minDim * 0.14f).toFloat(), cy + (sin(angle) * minDim * 0.14f).toFloat()),
-                        end = Offset(cx + (cos(angle) * minDim * 0.46f).toFloat(), cy + (sin(angle) * minDim * 0.46f).toFloat()),
-                        strokeWidth = if (i % 3 == 0) 3.2f else 1.8f,
+                effect.primaryType == EffectType.RGB_SPLIT ||
+                    effect.primaryType == EffectType.CHROMATIC_ABERRATION ||
+                    effect.tab == ViralEffectTab.GLITCH -> {
+                    // Horizontal digital tear bars
+                    drawRect(
+                        color = Color(0xFF00E5FF).copy(alpha = 0.45f),
+                        topLeft = Offset(0f, cy - minDim * 0.16f),
+                        size = Size(size.width * 0.55f, 3.5f),
+                    )
+                    drawRect(
+                        color = Color(0xFFFF2E63).copy(alpha = 0.45f),
+                        topLeft = Offset(size.width * 0.35f, cy + minDim * 0.14f),
+                        size = Size(size.width * 0.65f, 3.5f),
                     )
                 }
-            }
 
-            else -> {
-                // Concentric prism/lens distortion rings
-                drawCircle(color = c1.copy(alpha = 0.75f), radius = minDim * 0.28f, center = Offset(cx, cy), style = Stroke(2.2f))
-                drawCircle(color = c2.copy(alpha = 0.75f), radius = minDim * 0.17f, center = Offset(cx, cy), style = Stroke(2.2f))
+                effect.primaryType == EffectType.HALATION ||
+                    effect.primaryType == EffectType.LENS_FLARE ||
+                    effect.primaryType == EffectType.ANAMORPHIC_STREAK ||
+                    effect.primaryType == EffectType.DREAMY_SOFT ||
+                    effect.tab == ViralEffectTab.LIGHT -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.62f), c1.copy(alpha = 0.36f), Color.Transparent),
+                            center = Offset(cx * 0.72f, cy * 0.65f),
+                            radius = minDim * 0.42f,
+                        ),
+                        radius = minDim * 0.42f,
+                        center = Offset(cx * 0.72f, cy * 0.65f),
+                    )
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            listOf(Color.Transparent, c1.copy(alpha = 0.85f), Color.White, c1.copy(alpha = 0.85f), Color.Transparent),
+                        ),
+                        start = Offset(0f, cy * 0.65f),
+                        end = Offset(size.width, cy * 0.65f),
+                        strokeWidth = 3f,
+                    )
+                }
+
+                effect.primaryType == EffectType.SPEED_LINES ||
+                    effect.primaryType == EffectType.HALFTONE_MANGA ||
+                    effect.tab == ViralEffectTab.ANIME_AMV -> {
+                    for (i in 0 until 12) {
+                        val angle = (i * 30.0) * Math.PI / 180.0
+                        drawLine(
+                            color = if (i % 2 == 0) Color.White.copy(alpha = 0.62f) else c1.copy(alpha = 0.55f),
+                            start = Offset(cx + (cos(angle) * minDim * 0.24f).toFloat(), cy + (sin(angle) * minDim * 0.24f).toFloat()),
+                            end = Offset(cx + (cos(angle) * minDim * 0.64f).toFloat(), cy + (sin(angle) * minDim * 0.64f).toFloat()),
+                            strokeWidth = if (i % 3 == 0) 2.5f else 1.4f,
+                        )
+                    }
+                }
+
+                effect.primaryType == EffectType.ZOOM_BLUR ||
+                    effect.primaryType == EffectType.FISHEYE_WIDE ||
+                    effect.primaryType == EffectType.PRISM_KALEIDO ||
+                    effect.tab == ViralEffectTab.LENS -> {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.38f),
+                        radius = minDim * 0.36f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.8f),
+                    )
+                    drawCircle(
+                        color = c1.copy(alpha = 0.48f),
+                        radius = minDim * 0.22f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.6f),
+                    )
+                }
+
+                effect.primaryType == EffectType.BLOOM ||
+                    effect.primaryType == EffectType.PARTICLES ||
+                    effect.primaryType == EffectType.GOLD_GLINT -> {
+                    drawCircle(color = c1.copy(alpha = 0.42f), radius = minDim * 0.10f, center = Offset(size.width * 0.24f, size.height * 0.28f))
+                    drawCircle(color = c2.copy(alpha = 0.42f), radius = minDim * 0.08f, center = Offset(size.width * 0.78f, size.height * 0.36f))
+                    drawCircle(color = Color.White.copy(alpha = 0.45f), radius = minDim * 0.06f, center = Offset(size.width * 0.68f, size.height * 0.68f))
+                }
+
+                else -> {
+                    // Subtle tint rim & beat energy frame
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, c1.copy(alpha = 0.28f)),
+                            center = Offset(cx, cy),
+                            radius = minDim * 0.65f,
+                        ),
+                    )
+                }
             }
         }
     }

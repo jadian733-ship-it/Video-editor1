@@ -51,12 +51,13 @@ class MediaAssetAnalyzer(
         explicitType: TrackType? = null,
         folderName: String = "Imported",
     ): ImportResult = withContext(Dispatchers.IO) {
-        runCatching {
+        val persistedOk = runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
-        }
+            true
+        }.getOrDefault(false)
 
         val mime = context.contentResolver.getType(uri).orEmpty()
         val resolvedType = explicitType ?: when {
@@ -66,7 +67,19 @@ class MediaAssetAnalyzer(
         }
 
         val (displayName, fileSize) = queryDisplayMeta(uri)
-        val sha256 = computeUriSha256(uri, displayName, fileSize)
+
+        // Materialize transient Photo Picker / MediaStore URIs into durable app storage so playback & seeking never lose URI access
+        val effectiveUri = materializeToDurableFileIfNeeded(
+            projectId = projectId,
+            sourceUri = uri,
+            displayName = displayName,
+            mime = mime,
+            resolvedType = resolvedType,
+            persistedOk = persistedOk,
+            fileSize = fileSize,
+        )
+
+        val sha256 = computeUriSha256(effectiveUri, displayName, fileSize)
         val existingDuplicates = if (sha256.isNotBlank()) assetDao.findDuplicates(sha256) else emptyList()
 
         var durationMs = if (resolvedType == TrackType.IMAGE) 4_000L else 5_000L
@@ -78,7 +91,11 @@ class MediaAssetAnalyzer(
         if (resolvedType == TrackType.VIDEO || resolvedType == TrackType.AUDIO) {
             val retriever = MediaMetadataRetriever()
             runCatching {
-                retriever.setDataSource(context, uri)
+                if (effectiveUri.scheme == "file" && !effectiveUri.path.isNullOrBlank()) {
+                    retriever.setDataSource(effectiveUri.path)
+                } else {
+                    retriever.setDataSource(context, effectiveUri)
+                }
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()?.coerceAtLeast(500L) ?: durationMs
                 width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
@@ -98,11 +115,11 @@ class MediaAssetAnalyzer(
                 runCatching { retriever.release() }
             }
         } else if (resolvedType == TrackType.IMAGE) {
-            thumbPath = uri.toString()
+            thumbPath = effectiveUri.toString()
         }
 
         val (waveform, beats) = if (resolvedType == TrackType.AUDIO || resolvedType == TrackType.VIDEO) {
-            analyzeAudioWaveformAndBeats(uri, durationMs)
+            analyzeAudioWaveformAndBeats(effectiveUri, durationMs)
         } else {
             emptyList<Float>() to emptyList()
         }
@@ -112,7 +129,7 @@ class MediaAssetAnalyzer(
             projectId = projectId,
             folderName = folderName,
             displayName = displayName,
-            uriString = uri.toString(),
+            uriString = effectiveUri.toString(),
             mediaType = resolvedType.name,
             durationMs = durationMs,
             width = width,
@@ -131,6 +148,52 @@ class MediaAssetAnalyzer(
             isDuplicate = existingDuplicates.isNotEmpty(),
             duplicateOfName = existingDuplicates.firstOrNull()?.displayName,
         )
+    }
+
+    private fun materializeToDurableFileIfNeeded(
+        projectId: String,
+        sourceUri: Uri,
+        displayName: String,
+        mime: String,
+        resolvedType: TrackType,
+        persistedOk: Boolean,
+        fileSize: Long,
+    ): Uri {
+        if (sourceUri.scheme == "file") return sourceUri
+        val isPickerOrMediaUri = sourceUri.authority?.contains("picker", ignoreCase = true) == true ||
+            sourceUri.authority?.contains("media", ignoreCase = true) == true
+        val shouldCopy = !persistedOk || isPickerOrMediaUri || fileSize in 1L..(250L * 1024L * 1024L)
+        if (!shouldCopy) return sourceUri
+
+        return runCatching {
+            val extFromName = displayName.substringAfterLast('.', "").lowercase().takeIf { it.length in 2..5 }
+            val extFromMime = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            val fallbackExt = when (resolvedType) {
+                TrackType.AUDIO -> "m4a"
+                TrackType.IMAGE -> "jpg"
+                else -> "mp4"
+            }
+            val ext = extFromName ?: extFromMime ?: fallbackExt
+            val mediaDir = File(context.filesDir, "imported_media/$projectId").apply { mkdirs() }
+            val destFile = File(mediaDir, "${UUID.randomUUID()}.$ext")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            if (destFile.exists() && destFile.length() > 0L) {
+                Uri.fromFile(destFile)
+            } else {
+                destFile.delete()
+                sourceUri
+            }
+        }.getOrDefault(sourceUri)
     }
 
     suspend fun verifyMissingAssets(projectId: String): Int = withContext(Dispatchers.IO) {
@@ -378,7 +441,9 @@ class MediaAssetAnalyzer(
             return uri.path?.let { File(it).exists() } == true
         }
         return runCatching {
-            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
+                ?: context.contentResolver.openInputStream(uri)?.use { true }
+                ?: false
         }.getOrDefault(false)
     }
 

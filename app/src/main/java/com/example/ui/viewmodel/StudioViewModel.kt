@@ -169,7 +169,7 @@ class StudioViewModel(
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 document = loaded,
-                selectedClipIds = loaded.clips.firstOrNull()?.let { setOf(it.id) } ?: emptySet(),
+                selectedClipIds = emptySet(),
                 portabilityReport = report,
                 renderDoctorReport = doctor,
                 statusNotice = if (missingCount > 0) "$missingCount missing media file(s) detected" else null,
@@ -255,6 +255,12 @@ class StudioViewModel(
             selectedClipIds = next,
             selectedTrackId = clip?.trackId ?: _uiState.value.selectedTrackId,
         )
+    }
+
+    fun clearSelection() {
+        if (_uiState.value.selectedClipIds.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(selectedClipIds = emptySet())
+        }
     }
 
     fun selectTrack(trackId: String) {
@@ -1099,6 +1105,27 @@ class StudioViewModel(
         val clip = _uiState.value.primarySelectedClip ?: return
         val localOffset = (_playheadMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs)
         commitDocument(TimelineEngine.addKeyframe(_uiState.value.document, clip.id, property, localOffset, value, mode))
+    }
+
+    fun toggleKeyframeAtPlayhead() {
+        val clip = _uiState.value.primarySelectedClip ?: return
+        val localOffset = (_playheadMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs)
+        val atPlayhead = clip.keyframes.filter { kotlin.math.abs(it.timeOffsetMs - localOffset) <= 65L }
+        if (atPlayhead.isNotEmpty()) {
+            var nextDoc = _uiState.value.document
+            atPlayhead.forEach { kf ->
+                nextDoc = TimelineEngine.deleteKeyframe(nextDoc, clip.id, kf.id)
+            }
+            commitDocument(nextDoc, actionLabel = "Remove Keyframe")
+            _uiState.value = _uiState.value.copy(statusNotice = "Removed keyframe at ${localOffset}ms")
+        } else {
+            val evaluatedScale = TimelineEngine.evaluateKeyframeValue(clip.keyframes, KeyframeProperty.SCALE, localOffset, clip.transform.scaleX)
+            commitDocument(
+                TimelineEngine.addKeyframe(_uiState.value.document, clip.id, KeyframeProperty.SCALE, localOffset, evaluatedScale, InterpolationMode.BEZIER),
+                actionLabel = "Add Keyframe",
+            )
+            _uiState.value = _uiState.value.copy(statusNotice = "Added keyframe at ${localOffset}ms")
+        }
     }
 
     fun deleteKeyframe(keyframeId: String) {

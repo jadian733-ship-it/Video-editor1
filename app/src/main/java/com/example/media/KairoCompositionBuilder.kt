@@ -47,10 +47,14 @@ class KairoCompositionBuilder(private val context: Context) {
             .toInt()
             .coerceAtLeast(320)
 
-        // Separate primary visual clips (VIDEO/IMAGE) and audio clips (AUDIO)
-        val visualClips = doc.clips
-            .filter { it.trackId in visibleTracks && (it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.TEXT) }
+        // Separate primary visual clips (VIDEO/IMAGE/OVERLAY) and audio clips (AUDIO)
+        val primaryVisualClips = doc.clips
+            .filter { it.trackId in visibleTracks && (it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE) }
             .sortedBy { it.startTimeMs }
+        val overlayVisualClips = doc.clips
+            .filter { it.trackId in visibleTracks && it.mediaType == TrackType.OVERLAY && !it.mediaUri.isNullOrBlank() }
+            .sortedBy { it.startTimeMs }
+        val visualClips = if (primaryVisualClips.isNotEmpty()) primaryVisualClips else overlayVisualClips
 
         val textClips = doc.clips
             .filter { it.trackId in visibleTracks && it.mediaType == TrackType.TEXT && it.textConfig != null }
@@ -75,7 +79,7 @@ class KairoCompositionBuilder(private val context: Context) {
         fun isReadableCached(uriStr: String): Boolean =
             uriReadableCache.getOrPut(uriStr) { isUriReadable(uriStr) }
 
-        visualClips.filter { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE }.forEach { clip ->
+        visualClips.filter { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.OVERLAY }.forEach { clip ->
             val rawUri = clip.mediaUri ?: return@forEach
             val resolvedUri = if (useProxyUris) assetByUri[rawUri]?.proxyUriString ?: rawUri else rawUri
             if (!isReadableCached(resolvedUri)) return@forEach
@@ -207,7 +211,9 @@ class KairoCompositionBuilder(private val context: Context) {
         val uri = Uri.parse(uriString)
         if (uri.scheme == "file") return uri.path?.let { File(it).exists() } == true
         return runCatching {
-            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
+                ?: context.contentResolver.openInputStream(uri)?.use { true }
+                ?: false
         }.getOrDefault(false)
     }
 

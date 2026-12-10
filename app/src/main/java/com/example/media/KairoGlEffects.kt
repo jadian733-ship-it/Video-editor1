@@ -111,6 +111,66 @@ data class KairoShaderParams(
     val maskInverted: Float = 0f,
     val compareSplit: Float = -1f, // < 0 means disabled; 0..1 splits original vs graded
 ) {
+    fun isIdentity(): Boolean {
+        return kotlin.math.abs(exposure) < 0.002f &&
+            kotlin.math.abs(contrast - 1f) < 0.002f &&
+            kotlin.math.abs(saturation - 1f) < 0.002f &&
+            kotlin.math.abs(temperature) < 0.002f &&
+            kotlin.math.abs(tint) < 0.002f &&
+            kotlin.math.abs(shadows) < 0.002f &&
+            kotlin.math.abs(highlights) < 0.002f &&
+            kotlin.math.abs(vibrance) < 0.002f &&
+            kotlin.math.abs(liftR) < 0.002f &&
+            kotlin.math.abs(gammaG) < 0.002f &&
+            kotlin.math.abs(gainB) < 0.002f &&
+            opacity >= 0.995f &&
+            blendModeIndex < 0.5f &&
+            glowIntensity < 0.001f &&
+            blurAmount < 0.001f &&
+            zoomBlurAmount < 0.001f &&
+            rgbSplitAmount < 0.001f &&
+            glitchAmount < 0.001f &&
+            grainAmount < 0.001f &&
+            vignetteAmount < 0.001f &&
+            sharpenAmount < 0.001f &&
+            lensDistortion < 0.001f &&
+            lightLeakAmount < 0.001f &&
+            lensFlareAmount < 0.001f &&
+            halationAmount < 0.001f &&
+            flashAmount < 0.001f &&
+            mangaFlashAmount < 0.001f &&
+            speedLinesAmount < 0.001f &&
+            echoTrailAmount < 0.001f &&
+            halftoneMangaAmount < 0.001f &&
+            scanlinesAmount < 0.001f &&
+            waveRippleAmount < 0.001f &&
+            pixelSortAmount < 0.001f &&
+            chromaKeyAmount < 0.001f &&
+            lumaKeyAmount < 0.001f &&
+            vaporwaveAmount < 0.001f &&
+            vhsTapeAmount < 0.001f &&
+            anamorphicAmount < 0.001f &&
+            duotoneAmount < 0.001f &&
+            thermalAmount < 0.001f &&
+            negativeAmount < 0.001f &&
+            posterizeAmount < 0.001f &&
+            edgeDetectAmount < 0.001f &&
+            kaleidoAmount < 0.001f &&
+            fisheyeWideAmount < 0.001f &&
+            oldCinemaAmount < 0.001f &&
+            goldGlintAmount < 0.001f &&
+            dreamySoftAmount < 0.001f &&
+            pixelateAmount < 0.001f &&
+            solarizeAmount < 0.001f &&
+            crossHatchAmount < 0.001f &&
+            tiltShiftAmount < 0.001f &&
+            sunsetWarmAmount < 0.001f &&
+            cyberGridAmount < 0.001f &&
+            strobePulseAmount < 0.001f &&
+            maskEnabled < 0.5f &&
+            compareSplit < 0f
+    }
+
     companion object {
         fun fromClip(
             clip: TimelineClip,
@@ -809,7 +869,7 @@ object KairoVideoEffectFactory {
             effects.add(ScaleAndRotateTransformation.Builder().setRotationDegrees(tr.rotationDeg).build())
         }
 
-        // Custom OpenGL ES shader pipeline (colour grade + effects + adjustment layers + mask + opacity + side-by-side wipe)
+        // Custom OpenGL ES shader pipeline (only attach when non-identity for maximum preview & export speed)
         val shaderParams = KairoShaderParams.fromClip(
             clip = clip,
             sideBySideCompare = sideBySideCompare,
@@ -817,7 +877,9 @@ object KairoVideoEffectFactory {
             soloEffectId = soloEffectId,
             adjustmentLayers = adjustmentLayers,
         )
-        effects.add(KairoCompositeGlEffect(shaderParams))
+        if (!shaderParams.isIdentity()) {
+            effects.add(KairoCompositeGlEffect(shaderParams))
+        }
 
         // Text / Caption overlay if this clip carries text
         clip.textConfig?.let { textCfg ->

@@ -296,10 +296,7 @@ fun StudioScreen(
     }
 
     val addKeyframeForSelected: () -> Unit = {
-        val clip = state.primarySelectedClip
-        if (clip != null) {
-            viewModel.addKeyframeAtPlayhead(KeyframeProperty.SCALE, clip.transform.scaleX)
-        }
+        viewModel.toggleKeyframeAtPlayhead()
     }
 
     LaunchedEffect(
@@ -626,14 +623,30 @@ fun StudioScreen(
                         useProxyPreview = state.useProxyPreview,
                         showSafeMargins = state.showSafeMargins,
                         onSeekMs = viewModel::setPlayheadMs,
-                        onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
+                        onScrubMs = { ms ->
+                            if (state.isPlaying) viewModel.setPlaying(false)
+                            viewModel.setPlayheadMs(ms, fromPlaybackPoll = true)
+                        },
                         onZoomChange = viewModel::setTimelineZoom,
                         onCycleTrackHeight = cycleTrackHeight,
                         onToggleWaveforms = viewModel::toggleWaveforms,
                         onToggleLoop = viewModel::toggleLoopPlayback,
                         onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
-                        onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelectMode) },
+                        onSelectClip = { id ->
+                            viewModel.selectClip(id, additive = multiSelectMode)
+                            val tapped = state.document.clips.firstOrNull { it.id == id }
+                            activeToolCategory = when (tapped?.mediaType) {
+                                TrackType.AUDIO -> CapCutToolCategory.AUDIO
+                                TrackType.TEXT -> CapCutToolCategory.TEXT
+                                TrackType.EFFECT -> CapCutToolCategory.EFFECTS
+                                else -> CapCutToolCategory.EDIT
+                            }
+                        },
                         onSelectTrack = viewModel::selectTrack,
+                        onClearSelection = {
+                            viewModel.clearSelection()
+                            activeToolCategory = CapCutToolCategory.ROOT
+                        },
                         onToggleTrackFlag = viewModel::toggleTrackFlag,
                         onMoveTrack = viewModel::moveTrack,
                         onAddTrack = viewModel::addTrack,
@@ -765,14 +778,30 @@ fun StudioScreen(
                     useProxyPreview = state.useProxyPreview,
                     showSafeMargins = state.showSafeMargins,
                     onSeekMs = viewModel::setPlayheadMs,
-                    onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
+                    onScrubMs = { ms ->
+                        if (state.isPlaying) viewModel.setPlaying(false)
+                        viewModel.setPlayheadMs(ms, fromPlaybackPoll = true)
+                    },
                     onZoomChange = viewModel::setTimelineZoom,
                     onCycleTrackHeight = cycleTrackHeight,
                     onToggleWaveforms = viewModel::toggleWaveforms,
                     onToggleLoop = viewModel::toggleLoopPlayback,
                     onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
-                    onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelectMode) },
+                    onSelectClip = { id ->
+                        viewModel.selectClip(id, additive = multiSelectMode)
+                        val tapped = state.document.clips.firstOrNull { it.id == id }
+                        activeToolCategory = when (tapped?.mediaType) {
+                            TrackType.AUDIO -> CapCutToolCategory.AUDIO
+                            TrackType.TEXT -> CapCutToolCategory.TEXT
+                            TrackType.EFFECT -> CapCutToolCategory.EFFECTS
+                            else -> CapCutToolCategory.EDIT
+                        }
+                    },
                     onSelectTrack = viewModel::selectTrack,
+                    onClearSelection = {
+                        viewModel.clearSelection()
+                        activeToolCategory = CapCutToolCategory.ROOT
+                    },
                     onToggleTrackFlag = viewModel::toggleTrackFlag,
                     onMoveTrack = viewModel::moveTrack,
                     onAddTrack = viewModel::addTrack,
@@ -808,39 +837,25 @@ fun StudioScreen(
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            if (densityMode == WorkspaceDensityMode.EXPERT && !isFullscreenPreview) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(kairoColors.editorSurface)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    StudioQuickActionBar(
-                        hasSelection = state.primarySelectedClip != null,
-                        onImportMedia = launchVisualImport,
-                        onSplit = viewModel::splitSelectedAtPlayhead,
-                        onDuplicate = viewModel::duplicateSelected,
-                        onDelete = { viewModel.deleteSelected() },
-                        onAddAdjustmentLayer = {
-                            viewModel.addAdjustmentLayerClip()
-                            openWorkspaceInspector(StudioWorkspace.EFFECTS)
-                        },
-                        onOpenInspector = { showInspectorSheet = true },
-                    )
-                }
-            }
-
             CapCutContextBottomToolbar(
                 activeCategory = activeToolCategory,
                 hasSelection = state.primarySelectedClip != null,
                 effectsBypassed = state.primarySelectedClip?.effectsBypassed == true,
                 densityMode = densityMode,
-                onCategoryChange = { activeToolCategory = it },
+                onCategoryChange = { nextCat ->
+                    activeToolCategory = nextCat
+                    if (nextCat == CapCutToolCategory.ROOT) {
+                        viewModel.clearSelection()
+                    }
+                },
                 onOpenWorkspace = openWorkspaceInspector,
                 onSplit = viewModel::splitSelectedAtPlayhead,
                 onBladeAll = viewModel::splitAllAtPlayhead,
                 onCloseGaps = viewModel::closeTimelineGaps,
-                onDelete = { viewModel.deleteSelected() },
+                onDelete = {
+                    viewModel.deleteSelected()
+                    activeToolCategory = CapCutToolCategory.ROOT
+                },
                 onDuplicate = viewModel::duplicateSelected,
                 onFreezeFrame = viewModel::insertFreezeFrameSelected,
                 onToggleReverse = viewModel::toggleSelectedReverse,
@@ -1244,6 +1259,9 @@ fun StudioScreen(
         var checkpointLabel by remember { mutableStateOf("Cut Checkpoint") }
         AlertDialog(
             onDismissRequest = { showRestoreDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("Timeline History & Restore") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1267,7 +1285,7 @@ fun StudioScreen(
                             Text(
                                 "Perform timeline edits to record one-tap undo states here.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFF9CA3AF),
                             )
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1276,21 +1294,21 @@ fun StudioScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .background(kairoColors.editorPill)
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(entry.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("rev ${entry.document.revision} • ${entry.document.clips.size} clips", style = MaterialTheme.typography.bodySmall)
+                                            Text(entry.label, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("rev ${entry.document.revision} • ${entry.document.clips.size} clips", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
                                         }
                                         TextButton(
                                             onClick = {
                                                 viewModel.restoreHistoryEntry(entry)
                                                 showRestoreDialog = false
                                             },
-                                        ) { Text("Jump") }
+                                        ) { Text("Jump", color = kairoColors.kairoCyan) }
                                     }
                                 }
                             }
@@ -1304,30 +1322,33 @@ fun StudioScreen(
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(onClick = { viewModel.saveRestorePoint(checkpointLabel) }) { Text("Save") }
+                            Button(
+                                onClick = { viewModel.saveRestorePoint(checkpointLabel) },
+                                colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                            ) { Text("Save", fontWeight = FontWeight.Bold) }
                         }
                         if (restorePoints.isEmpty()) {
-                            Text("No manual checkpoints saved yet.", style = MaterialTheme.typography.bodySmall)
+                            Text("No manual checkpoints saved yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
                         } else {
                             restorePoints.take(6).forEach { pt ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .background(kairoColors.editorPill)
                                         .padding(8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(pt.label, style = MaterialTheme.typography.titleSmall)
-                                        Text("rev ${pt.revision} • ${pt.reason}", style = MaterialTheme.typography.bodySmall)
+                                        Text(pt.label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                        Text("rev ${pt.revision} • ${pt.reason}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
                                     }
                                     TextButton(onClick = {
                                         viewModel.restoreFromPoint(pt)
                                         showRestoreDialog = false
                                     }) {
-                                        Text("Restore")
+                                        Text("Restore", color = kairoColors.kairoCyan)
                                     }
                                 }
                             }
@@ -1335,7 +1356,7 @@ fun StudioScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showRestoreDialog = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { showRestoreDialog = false }) { Text("Done", color = kairoColors.kairoCyan) } },
         )
     }
 
@@ -1343,6 +1364,9 @@ fun StudioScreen(
         val report = state.portabilityReport
         AlertDialog(
             onDismissRequest = { showDiagnosticsDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("Render Doctor & Health") },
             text = {
                 LazyColumn(
@@ -1371,23 +1395,26 @@ fun StudioScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close", color = kairoColors.kairoCyan) } },
         )
     }
 
     if (showTipsDialog) {
         AlertDialog(
             onDismissRequest = { showTipsDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("KAIRO Studio Quick Guide") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("1. Tap Edit, Audio, Text, Effects, or AMV Beat on the bottom rail to drill into contextual tools.", style = MaterialTheme.typography.bodySmall)
                     Text("2. Drag the white trim handles on any selected clip or tap ⋈ seams between clips for transitions.", style = MaterialTheme.typography.bodySmall)
                     Text("3. Tap the floating Kairo Orb on the lower-left timeline for instant Beat-Cut Sync, Auto Grade, and Safe Grid.", style = MaterialTheme.typography.bodySmall)
-                    Text("4. Shortcuts: Space (Play), ←/→ (Frame), S (Split), Del (Delete), Ctrl+Z / Ctrl+Y (Undo/Redo).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("4. Shortcuts: Space (Play), ←/→ (Frame), S (Split), Del (Delete), Ctrl+Z / Ctrl+Y (Undo/Redo).", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
                 }
             },
-            confirmButton = { TextButton(onClick = { showTipsDialog = false }) { Text("Got It") } },
+            confirmButton = { TextButton(onClick = { showTipsDialog = false }) { Text("Got It", color = kairoColors.kairoCyan) } },
         )
     }
 
@@ -1395,6 +1422,9 @@ fun StudioScreen(
         var newTitle by remember(state.document.title) { mutableStateOf(state.document.title) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("Project & Cover Title") },
             text = {
                 OutlinedTextField(
@@ -1406,12 +1436,15 @@ fun StudioScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.renameProject(newTitle)
-                    showRenameDialog = false
-                }) { Text("Save") }
+                Button(
+                    onClick = {
+                        viewModel.renameProject(newTitle)
+                        showRenameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel", color = Color.White) } },
         )
     }
 
@@ -1419,6 +1452,9 @@ fun StudioScreen(
         var nextName by remember(trackId) { mutableStateOf(currentName) }
         AlertDialog(
             onDismissRequest = { renameTrackTarget = null },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("Rename Track") },
             text = {
                 OutlinedTextField(
@@ -1430,12 +1466,15 @@ fun StudioScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (nextName.isNotBlank()) viewModel.renameTrack(trackId, nextName)
-                    renameTrackTarget = null
-                }) { Text("Save") }
+                Button(
+                    onClick = {
+                        if (nextName.isNotBlank()) viewModel.renameTrack(trackId, nextName)
+                        renameTrackTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel", color = Color.White) } },
         )
     }
 

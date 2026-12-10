@@ -3,22 +3,22 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // CapCut -> Kairo Obsidian Dark Editor Palette
-val KairoEditorBg = Color(0xFF0B0B0D)
-val KairoEditorSurface = Color(0xFF16161A)
-val KairoEditorPill = Color(0xFF232329)
-val KairoEditorElevated = Color(0xFF2B2B33)
-val KairoEditorBorder = Color(0xFF2E2E36)
+val KairoEditorBg = Color(0xFF000000)
+val KairoEditorSurface = Color(0xFF121317)
+val KairoEditorPill = Color(0xFF1D1F26)
+val KairoEditorElevated = Color(0xFF252832)
+val KairoEditorBorder = Color(0xFF2B2E39)
 
 // Signature Kairo (CapCut-inspired) Electric Cyan & Audio Teal Accents
 val KairoCyan = Color(0xFF00E5FF)
 val KairoCyanDeep = Color(0xFF00B8CC)
-val KairoAudioTeal = Color(0xFF00ACC1)
+val KairoAudioTeal = Color(0xFF0099AA)
 val KairoAudioTealDark = Color(0xFF005C6B)
 
 // Secondary Studio Accents (Purple / Frosted Cyan / Text Track)
 val KairoElectricPurple = Color(0xFF8B5CF6)
 val KairoElectricPurpleLight = Color(0xFFA78BFA)
-val KairoElectricPurpleContainer = Color(0xFF312259)
+val KairoElectricPurpleContainer = Color(0xFF2D1F52)
 val KairoOnPurpleContainer = Color(0xFFEDE9FE)
 val KairoIcyBlue = Color(0xFF38BDF8)
 val KairoFrostedCyan = Color(0xFF7DD3FC)

@@ -281,10 +281,10 @@ fun AmvStudioScreen(
             .background(kairoColors.editorBg)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        // Calm AMV Studio Top Bar
+        // CapCut Obsidian AMV Studio Top Bar
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, kairoColors.borderSubtle),
+            color = kairoColors.editorBg,
+            border = BorderStroke(1.dp, kairoColors.editorBorder),
         ) {
             Row(
                 modifier = Modifier
@@ -436,11 +436,7 @@ fun AmvStudioScreen(
             hasSelectedClip = state.primarySelectedClip != null,
             onUndo = { viewModel.undo() },
             onRedo = { viewModel.redo() },
-            onAddKeyframeClick = {
-                state.primarySelectedClip?.let { clip ->
-                    viewModel.addKeyframeAtPlayhead(KeyframeProperty.SCALE, clip.transform.scaleX)
-                }
-            },
+            onAddKeyframeClick = { viewModel.toggleKeyframeAtPlayhead() },
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
 
@@ -450,8 +446,8 @@ fun AmvStudioScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, kairoColors.borderSubtle),
+            color = kairoColors.editorSurface,
+            border = BorderStroke(1.dp, kairoColors.editorBorder),
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -580,7 +576,10 @@ fun AmvStudioScreen(
             useProxyPreview = state.useProxyPreview,
             showSafeMargins = state.showSafeMargins,
             onSeekMs = viewModel::setPlayheadMs,
-            onScrubMs = { viewModel.setPlayheadMs(it, fromPlaybackPoll = true) },
+            onScrubMs = { ms ->
+                if (state.isPlaying) viewModel.setPlaying(false)
+                viewModel.setPlayheadMs(ms, fromPlaybackPoll = true)
+            },
             onZoomChange = viewModel::setTimelineZoom,
             onCycleTrackHeight = cycleTrackHeight,
             onToggleWaveforms = viewModel::toggleWaveforms,
@@ -588,6 +587,7 @@ fun AmvStudioScreen(
             onSetLoopInOut = viewModel::setLoopRangeToSelectedOrPlayhead,
             onSelectClip = { id -> viewModel.selectClip(id, additive = multiSelect) },
             onSelectTrack = viewModel::selectTrack,
+            onClearSelection = viewModel::clearSelection,
             onToggleTrackFlag = viewModel::toggleTrackFlag,
             onMoveTrack = viewModel::moveTrack,
             onAddTrack = viewModel::addTrack,
@@ -669,7 +669,7 @@ fun AmvStudioScreen(
         ModalBottomSheet(
             onDismissRequest = { showInspectorSheet = false },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = kairoColors.editorSurface,
             dragHandle = null,
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -685,10 +685,11 @@ fun AmvStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(18.dp))
                         Text(
                             text = state.primarySelectedClip?.title ?: "AMV Inspector",
                             style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -697,7 +698,7 @@ fun AmvStudioScreen(
                         onClick = { showInspectorSheet = false },
                         modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_close_inspector_button"),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close inspector")
+                        Icon(Icons.Rounded.Close, contentDescription = "Close inspector", tint = Color.White)
                     }
                 }
                 Row(
@@ -715,7 +716,7 @@ fun AmvStudioScreen(
                         )
                     }
                 }
-                HorizontalDivider(color = kairoColors.borderSubtle, modifier = Modifier.padding(top = 6.dp))
+                HorizontalDivider(color = kairoColors.editorBorder, modifier = Modifier.padding(top = 6.dp))
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 460.dp),
                     contentPadding = PaddingValues(14.dp),
@@ -828,6 +829,9 @@ fun AmvStudioScreen(
         var checkpointLabel by remember { mutableStateOf("AMV Checkpoint") }
         AlertDialog(
             onDismissRequest = { showRestoreDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("AMV History & Restore") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -845,23 +849,23 @@ fun AmvStudioScreen(
                     }
                     if (activeTab == 0) {
                         if (state.historyEntries.isEmpty()) {
-                            Text("Make AMV edits to record history states.", style = MaterialTheme.typography.bodySmall)
+                            Text("Make AMV edits to record history states.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
                         } else {
                             state.historyEntries.take(8).forEach { entry ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .background(kairoColors.editorPill)
                                         .padding(8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(entry.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    Text(entry.label, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.weight(1f))
                                     TextButton(onClick = {
                                         viewModel.restoreHistoryEntry(entry)
                                         showRestoreDialog = false
-                                    }) { Text("Jump") }
+                                    }) { Text("Jump", color = kairoColors.kairoCyan) }
                                 }
                             }
                         }
@@ -874,35 +878,41 @@ fun AmvStudioScreen(
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(onClick = { viewModel.saveRestorePoint(checkpointLabel) }) { Text("Save") }
+                            Button(
+                                onClick = { viewModel.saveRestorePoint(checkpointLabel) },
+                                colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                            ) { Text("Save", fontWeight = FontWeight.Bold) }
                         }
                         restorePoints.take(5).forEach { pt ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .background(kairoColors.editorPill)
                                     .padding(8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(pt.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                Text(pt.label, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.weight(1f))
                                 TextButton(onClick = {
                                     viewModel.restoreFromPoint(pt)
                                     showRestoreDialog = false
-                                }) { Text("Restore") }
+                                }) { Text("Restore", color = kairoColors.kairoCyan) }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showRestoreDialog = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { showRestoreDialog = false }) { Text("Done", color = kairoColors.kairoCyan) } },
         )
     }
 
     if (showDiagnosticsDialog) {
         AlertDialog(
             onDismissRequest = { showDiagnosticsDialog = false },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("AMV Render Doctor") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -923,7 +933,7 @@ fun AmvStudioScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close", color = kairoColors.kairoCyan) } },
         )
     }
 
@@ -931,6 +941,9 @@ fun AmvStudioScreen(
         var nextName by remember(trackId) { mutableStateOf(currentName) }
         AlertDialog(
             onDismissRequest = { renameTrackTarget = null },
+            containerColor = kairoColors.editorSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD1D5DF),
             title = { Text("Rename Track") },
             text = {
                 OutlinedTextField(
@@ -942,12 +955,15 @@ fun AmvStudioScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (nextName.isNotBlank()) viewModel.renameTrack(trackId, nextName)
-                    renameTrackTarget = null
-                }) { Text("Save") }
+                Button(
+                    onClick = {
+                        if (nextName.isNotBlank()) viewModel.renameTrack(trackId, nextName)
+                        renameTrackTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = kairoColors.kairoCyan, contentColor = Color(0xFF07090C)),
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameTrackTarget = null }) { Text("Cancel", color = Color.White) } },
         )
     }
 
