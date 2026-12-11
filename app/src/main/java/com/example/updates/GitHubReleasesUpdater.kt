@@ -83,11 +83,19 @@ data class WhatsNewEntry(
     val futureUpdates: List<String> = emptyList(),
 )
 
+data class ParsedReleaseChanges(
+    val newFeatures: List<String>,
+    val updates: List<String>,
+    val patches: List<String>,
+)
+
 data class UpdaterUiState(
     val isChecking: Boolean = false,
+    val hasCheckedStartup: Boolean = false,
     val installedVersion: String = BuildConfig.VERSION_NAME,
     val releases: List<ReleaseItem> = emptyList(),
     val availableUpdate: ReleaseItem? = null,
+    val newerAvailableUpdate: ReleaseItem? = null,
     val downloadProgress: Int? = null,
     val verificationStatus: String? = null,
     val verifiedApkFile: File? = null,
@@ -145,16 +153,20 @@ class GitHubReleasesUpdater(private val context: Context) {
                         UpdateChannel.EXPERIMENTAL -> true
                     }
                 }
-                val latestUpdate = mapped.firstOrNull { it.isNewerThanInstalled } ?: mapped.firstOrNull()
+                val newerUpdate = mapped.firstOrNull { it.isNewerThanInstalled }
+                val latestUpdate = newerUpdate ?: mapped.firstOrNull()
                 _state.value = _state.value.copy(
                     isChecking = false,
+                    hasCheckedStartup = true,
                     releases = mapped,
                     availableUpdate = latestUpdate,
+                    newerAvailableUpdate = newerUpdate,
                     errorMessage = if (mapped.isEmpty()) "No releases published in $owner/$repo for ${channel.label} channel." else null,
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isChecking = false,
+                    hasCheckedStartup = true,
                     errorMessage = "Could not reach GitHub Releases for $owner/$repo (${e.localizedMessage ?: "Network unavailable"}).",
                 )
             }
@@ -415,6 +427,82 @@ class GitHubReleasesUpdater(private val context: Context) {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     companion object {
+        fun parseReleaseChanges(
+            release: ReleaseItem,
+            catalog: List<WhatsNewEntry> = defaultWhatsNewCatalog(),
+        ): ParsedReleaseChanges {
+            val features = mutableListOf<String>()
+            val updates = mutableListOf<String>()
+            val patches = mutableListOf<String>()
+            var currentBucket = 0 // 0=auto/updates, 1=features, 2=updates, 3=patches
+
+            release.notes.lines().forEach { rawLine ->
+                val trimmed = rawLine.trim()
+                if (trimmed.isBlank()) return@forEach
+                if (trimmed.startsWith("SHA-256:", ignoreCase = true)) return@forEach
+
+                val headingClean = trimmed.trimStart('#', '*', '-', ' ').lowercase()
+                val isHeading = trimmed.startsWith("#") ||
+                    headingClean.endsWith(":") ||
+                    headingClean in setOf("new features", "features", "updates", "improvements", "updates & improvements", "patches", "bug fixes", "fixes", "patches & fixes")
+
+                if (isHeading) {
+                    when {
+                        headingClean.contains("feature") || headingClean.contains("added") || headingClean.contains("new") -> currentBucket = 1
+                        headingClean.contains("patch") || headingClean.contains("fix") || headingClean.contains("bug") || headingClean.contains("security") -> currentBucket = 3
+                        headingClean.contains("update") || headingClean.contains("improv") || headingClean.contains("optim") || headingClean.contains("perf") -> currentBucket = 2
+                    }
+                    return@forEach
+                }
+
+                val bullet = trimmed
+                    .removePrefix("- ")
+                    .removePrefix("* ")
+                    .removePrefix("• ")
+                    .trim()
+                if (bullet.isBlank()) return@forEach
+
+                val lower = bullet.lowercase()
+                when {
+                    lower.startsWith("[feature]") || lower.startsWith("feat:") || lower.startsWith("✨") || currentBucket == 1 ->
+                        features += bullet.removePrefix("[Feature]").removePrefix("[feature]").removePrefix("feat:").trim()
+                    lower.startsWith("[patch]") || lower.startsWith("[fix]") || lower.startsWith("fix:") || lower.startsWith("🔧") || lower.startsWith("🐛") || currentBucket == 3 ->
+                        patches += bullet.removePrefix("[Patch]").removePrefix("[patch]").removePrefix("[Fix]").removePrefix("[fix]").removePrefix("fix:").trim()
+                    lower.startsWith("[update]") || lower.startsWith("perf:") || lower.startsWith("⚡") || currentBucket == 2 ->
+                        updates += bullet.removePrefix("[Update]").removePrefix("[update]").removePrefix("perf:").trim()
+                    else -> {
+                        if (!lower.startsWith("automated kairo android build") &&
+                            !lower.startsWith("download & install") &&
+                            !lower.startsWith("release v")
+                        ) {
+                            updates += bullet
+                        }
+                    }
+                }
+            }
+
+            val normalizedTag = release.tag.trimStart('v', 'V').substringBefore('-')
+            val matchingCatalog = catalog.firstOrNull {
+                it.versionTag.trimStart('v', 'V').substringBefore('-') == normalizedTag
+            } ?: catalog.firstOrNull()
+
+            if (features.isEmpty() && matchingCatalog != null) {
+                features += matchingCatalog.newFeatures.take(4)
+            }
+            if (updates.isEmpty() && matchingCatalog != null) {
+                updates += matchingCatalog.improvements.take(4)
+            }
+            if (patches.isEmpty() && matchingCatalog != null) {
+                patches += matchingCatalog.fixes.take(4)
+            }
+
+            return ParsedReleaseChanges(
+                newFeatures = features.distinct().take(6),
+                updates = updates.distinct().take(6),
+                patches = patches.distinct().take(6),
+            )
+        }
+
         fun parseGitHubRepoInput(raw: String): Pair<String, String>? {
             val cleaned = raw.trim()
                 .removePrefix("https://")

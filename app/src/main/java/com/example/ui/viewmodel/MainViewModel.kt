@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,6 +129,11 @@ class MainViewModel(
             runCatching { container.discordRepository.loadAndSeed() }
             runCatching { container.shortsRepository.loadAndSeed() }
             runCatching { _backups.value = container.workspaceBackupManager.listBackups() }
+            runCatching {
+                if (container.authManager.currentUser() != null && !preferences.value.localOnlyPrivacyLock) {
+                    syncCloudWorkspaceInternal()
+                }
+            }
         }
     }
 
@@ -510,7 +516,13 @@ class MainViewModel(
                             bio = "Signed in with Google",
                         )
                     }
-                    _bannerMessage.value = "Signed in as ${user.displayName ?: user.email}"
+                    runCatching {
+                        if (!preferences.value.localOnlyPrivacyLock) {
+                            syncCloudWorkspaceInternal()
+                        }
+                        container.shortsRepository.loadAndSeed()
+                    }
+                    _bannerMessage.value = "Signed in as ${user.displayName ?: user.email} — cloud database synced"
                     onSuccess()
                 }
             },
@@ -520,6 +532,38 @@ class MainViewModel(
             },
             onError = onError,
         )
+    }
+
+    private suspend fun syncCloudWorkspaceInternal() = withContext(Dispatchers.IO) {
+        val localList = container.database.projectDao().observeAll().firstOrNull().orEmpty()
+        // Pull any cloud-saved projects back into local Room DB if missing
+        val remoteProjects = container.cloudRepository.pullSyncedProjectsOnce().getOrDefault(emptyList())
+        val localById = localList.associateBy { it.id }
+        remoteProjects.forEach { remote ->
+            val targetId = remote.localProjectId.ifBlank { remote.id }
+            val existing = localById[targetId]
+            if (existing == null || remote.revision > existing.revision) {
+                val decoded = container.localProjectRepository.decodeDocument(remote.timelineJson)
+                if (decoded != null) {
+                    container.localProjectRepository.saveDocument(
+                        doc = decoded.copy(projectId = targetId, title = remote.title.ifBlank { decoded.title }),
+                        cloudSyncedAt = System.currentTimeMillis(),
+                    )
+                }
+            }
+        }
+        // Push non-local-only local projects to Firestore
+        localList.filterNot { it.localOnlyMode }.take(20).forEach { proj ->
+            container.cloudRepository.syncProjectBackup(
+                localProjectId = proj.id,
+                title = proj.title,
+                aspectRatio = proj.aspectRatioName,
+                clipCount = proj.clipCount,
+                durationMs = proj.durationMs,
+                revision = proj.revision,
+                timelineJson = proj.timelineJson,
+            )
+        }
     }
 
     fun signOut(context: Context) {
@@ -622,6 +666,7 @@ class MainViewModel(
                 .onSuccess { res ->
                     container.artistMusicRepository.loadAndSeed()
                     container.discordRepository.loadAndSeed()
+                    container.shortsRepository.loadAndSeed()
                     _bannerMessage.value = "Restored ${res.restoredProjects} projects & ${res.restoredPresets} presets"
                 }
                 .onFailure {
@@ -636,6 +681,7 @@ class MainViewModel(
                 .onSuccess { res ->
                     container.artistMusicRepository.loadAndSeed()
                     container.discordRepository.loadAndSeed()
+                    container.shortsRepository.loadAndSeed()
                     _bannerMessage.value = "Imported ${res.restoredProjects} projects cleanly!"
                 }
                 .onFailure {

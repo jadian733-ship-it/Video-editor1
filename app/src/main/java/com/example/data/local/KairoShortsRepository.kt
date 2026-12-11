@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.security.KairoSecurityScanner
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -272,6 +273,8 @@ class KairoShortsRepository(
     private val context: Context,
     private val firestoreProvider: () -> FirebaseFirestore?,
     private val authProvider: () -> FirebaseAuth?,
+    private val userAccountStateDao: UserAccountStateDao? = null,
+    private val shortPostDao: ShortPostDao? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -288,15 +291,47 @@ class KairoShortsRepository(
     val state: StateFlow<ShortsFeedSnapshot> = _state.asStateFlow()
 
     suspend fun loadAndSeed() = withContext(Dispatchers.IO) {
+        val dbProfile = runCatching { userAccountStateDao?.getActive() }.getOrNull()
+        val dbPosts = runCatching {
+            shortPostDao?.getAll().orEmpty().mapNotNull { entity ->
+                runCatching { json.decodeFromString<ShortVideoPost>(entity.postJson) }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
+
         val persisted = if (stateFile.exists()) {
             runCatching { json.decodeFromString<ShortsFeedPersistedState>(stateFile.readText()) }.getOrNull()
         } else {
             null
         }
 
-        // Migrate off v1 seeded/fake-follower state cleanly
-        if (persisted != null && persisted.schemaVersion >= 2) {
-            _state.value = persisted.toSnapshot()
+        if (dbProfile != null || dbPosts.isNotEmpty()) {
+            val following = dbProfile?.followingHandlesJson
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+                .toSet()
+            val followers = dbProfile?.followerHandlesJson
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+                .toSet()
+            val creators = dbPosts.map { p ->
+                ShortsCreatorAccount(
+                    handle = p.creatorHandle,
+                    displayName = p.creatorName,
+                )
+            }.distinctBy { it.handle.lowercase() }
+            _state.value = ShortsFeedSnapshot(
+                myHandle = dbProfile?.handle ?: persisted?.myHandle ?: "@you_kairo",
+                myDisplayName = dbProfile?.displayName ?: persisted?.myDisplayName ?: "Kairo Creator",
+                myBio = dbProfile?.bio ?: persisted?.myBio ?: "",
+                followingHandles = following.ifEmpty { persisted?.followingHandles.orEmpty().toSet() },
+                followerHandles = followers.ifEmpty { persisted?.followerHandles.orEmpty().toSet() },
+                creators = creators,
+                posts = dbPosts.sortedByDescending { it.createdAtMs },
+            )
+        } else if (persisted != null && persisted.schemaVersion >= 2) {
+            val snap = persisted.toSnapshot()
+            _state.value = snap
+            persistSnapshotToRoom(snap)
         } else {
             val clean = ShortsFeedPersistedState(
                 schemaVersion = 2,
@@ -305,7 +340,52 @@ class KairoShortsRepository(
                 myBio = persisted?.myBio ?: "",
             )
             savePersisted(clean)
-            _state.value = clean.toSnapshot()
+            val snap = clean.toSnapshot()
+            _state.value = snap
+            persistSnapshotToRoom(snap)
+        }
+
+        // Pull user's saved cloud follow/like/bookmark state when signed in
+        runCatching {
+            val uid = authProvider()?.currentUser?.uid ?: return@runCatching
+            val db = firestoreProvider() ?: return@runCatching
+            val userDoc = db.collection("users").document(uid)
+                .collection("bookmarks").document("__kairo_user_state__")
+                .get()
+                .await()
+            if (userDoc.exists()) {
+                val cloudFollowing = (userDoc.get("followingHandles") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.toSet()
+                    .orEmpty()
+                val cloudLikedIds = (userDoc.get("likedPostIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.toSet()
+                    .orEmpty()
+                val cloudBookmarkedIds = (userDoc.get("bookmarkedPostIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.toSet()
+                    .orEmpty()
+                val cloudHandle = userDoc.getString("myHandle")?.takeIf { it.isNotBlank() } ?: _state.value.myHandle
+                val cloudName = userDoc.getString("myDisplayName")?.takeIf { it.isNotBlank() } ?: _state.value.myDisplayName
+                val cloudBio = userDoc.getString("myBio") ?: _state.value.myBio
+                val updatedPosts = _state.value.posts.map { p ->
+                    p.copy(
+                        likedByMe = p.likedByMe || p.id in cloudLikedIds,
+                        bookmarkedByMe = p.bookmarkedByMe || p.id in cloudBookmarkedIds,
+                    )
+                }
+                updateAndSave(
+                    _state.value.copy(
+                        myHandle = cloudHandle,
+                        myDisplayName = cloudName,
+                        myBio = cloudBio,
+                        followingHandles = _state.value.followingHandles + cloudFollowing,
+                        posts = updatedPosts,
+                    ),
+                    syncToCloud = false,
+                )
+            }
         }
 
         // Sync ONLY real Firebase Firestore posts & creator profiles when signed in / configured
@@ -643,9 +723,70 @@ class KairoShortsRepository(
         }.getOrNull()
     }
 
-    private fun updateAndSave(next: ShortsFeedSnapshot) {
+    private fun updateAndSave(next: ShortsFeedSnapshot, syncToCloud: Boolean = true) {
         _state.value = next
         savePersisted(next.toPersisted())
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                persistSnapshotToRoom(next)
+                if (syncToCloud) syncUserStateToFirestore(next)
+            }
+        }
+    }
+
+    private suspend fun persistSnapshotToRoom(snap: ShortsFeedSnapshot) {
+        val currentUser = authProvider()?.currentUser
+        userAccountStateDao?.upsert(
+            UserAccountStateEntity(
+                id = "active_user",
+                uid = currentUser?.uid,
+                email = currentUser?.email,
+                displayName = snap.myDisplayName,
+                handle = snap.myHandle,
+                bio = snap.myBio,
+                followingHandlesJson = json.encodeToString(snap.followingHandles.toList()),
+                followerHandlesJson = json.encodeToString(snap.followerHandles.toList()),
+                likedPostIdsJson = json.encodeToString(snap.posts.filter { it.likedByMe }.map { it.id }),
+                bookmarkedPostIdsJson = json.encodeToString(snap.posts.filter { it.bookmarkedByMe }.map { it.id }),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        shortPostDao?.upsertAll(
+            snap.posts.map { post ->
+                ShortPostEntity(
+                    id = post.id,
+                    creatorHandle = post.creatorHandle,
+                    title = post.title,
+                    likesCount = post.likesCount,
+                    bookmarksCount = post.bookmarksCount,
+                    createdAtMs = post.createdAtMs,
+                    syncedToCloud = post.id.startsWith("cloud_"),
+                    postJson = json.encodeToString(post),
+                )
+            },
+        )
+    }
+
+    private suspend fun syncUserStateToFirestore(snap: ShortsFeedSnapshot) {
+        val user = authProvider()?.currentUser ?: return
+        val db = firestoreProvider() ?: return
+        runCatching {
+            db.collection("users").document(user.uid)
+                .collection("bookmarks").document("__kairo_user_state__")
+                .set(
+                    mapOf(
+                        "userId" to user.uid,
+                        "myHandle" to snap.myHandle,
+                        "myDisplayName" to snap.myDisplayName,
+                        "myBio" to snap.myBio,
+                        "followingHandles" to snap.followingHandles.toList(),
+                        "likedPostIds" to snap.posts.filter { it.likedByMe }.map { it.id },
+                        "bookmarkedPostIds" to snap.posts.filter { it.bookmarkedByMe }.map { it.id },
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                .await()
+        }
     }
 
     private fun savePersisted(persisted: ShortsFeedPersistedState) {

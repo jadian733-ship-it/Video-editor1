@@ -50,12 +50,20 @@ class KairoAppContainer(application: Application) {
     val pluginSandboxEngine: PluginSandboxEngine by lazy { PluginSandboxEngine(database.pluginDao(), database.auditLogDao()) }
     val releasesUpdater: GitHubReleasesUpdater by lazy { GitHubReleasesUpdater(application) }
     val workspaceBackupManager: KairoWorkspaceBackupManager by lazy { KairoWorkspaceBackupManager(application, database) }
-    val artistMusicRepository: KairoArtistMusicRepository by lazy { KairoArtistMusicRepository(application, mediaAnalyzer) }
+    val artistMusicRepository: KairoArtistMusicRepository by lazy {
+        KairoArtistMusicRepository(application, mediaAnalyzer, database.artistTrackDao())
+    }
     val discordRepository: KairoDiscordRepository by lazy {
-        KairoDiscordRepository(application, { firestoreDb }, { firebaseAuthOrNull })
+        KairoDiscordRepository(application, { firestoreDb }, { firebaseAuthOrNull }, database.communityMessageDao())
     }
     val shortsRepository: KairoShortsRepository by lazy {
-        KairoShortsRepository(application, { firestoreDb }, { firebaseAuthOrNull })
+        KairoShortsRepository(
+            context = application,
+            firestoreProvider = { firestoreDb },
+            authProvider = { firebaseAuthOrNull },
+            userAccountStateDao = database.userAccountStateDao(),
+            shortPostDao = database.shortPostDao(),
+        )
     }
     val aiDirector: KairoAiDirector by lazy { KairoAiDirector(encryptedVault) }
 

@@ -736,4 +736,49 @@ class KairoCoreTests {
             GitHubReleasesUpdater.parseGitHubRepoInput("https://github.com/jadian733-ship-it/Video-editor1"),
         )
     }
+
+    @Test
+    fun `startup release parser categorizes features updates and patches cleanly and ignores sha256 boilerplate`() {
+        val release = com.example.updates.ReleaseItem(
+            tag = "v1.0.99-beta",
+            title = "KAIRO v1.0.99-beta",
+            publishedDate = "2026-12-11",
+            channel = com.example.core.model.UpdateChannel.BETA,
+            notes = """
+                Automated KAIRO Android build from commit `abc1234`.
+
+                ### New Features
+                - Room SQLite + Firestore database sync for user data
+                - Startup update popup with categorized changes
+
+                ### Updates & Improvements
+                - Faster timeline playback buffering
+
+                ### Patches & Fixes
+                - Fixed default_web_client_id compile failure when google-services.json is absent
+
+                SHA-256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+            """.trimIndent(),
+            htmlUrl = "https://github.com/jadian733-ship-it/Video-editor1/releases/tag/v1.0.99-beta",
+            apkAssetUrl = "https://example.com/KAIRO-v1.0.99-debug.apk",
+            apkSizeBytes = 42_000_000L,
+            expectedSha256 = null,
+            isNewerThanInstalled = true,
+        )
+
+        val parsed = GitHubReleasesUpdater.parseReleaseChanges(release)
+        assertEquals(2, parsed.newFeatures.size)
+        assertTrue(parsed.newFeatures.first().contains("Room SQLite"))
+        assertTrue(parsed.updates.any { it.contains("Faster timeline") })
+        assertTrue(parsed.patches.any { it.contains("default_web_client_id") })
+        assertFalse(parsed.updates.any { it.contains("SHA-256") })
+
+        val stateEntity = com.example.data.local.UserAccountStateEntity(
+            uid = "u1",
+            displayName = "Kaydan",
+            handle = "@kaydan",
+        )
+        assertEquals("active_user", stateEntity.id)
+        assertEquals("@kaydan", stateEntity.handle)
+    }
 }

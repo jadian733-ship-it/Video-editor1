@@ -33,12 +33,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Terminal
@@ -47,8 +51,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -78,6 +84,10 @@ import com.example.ui.theme.KairoPureWhite
 import com.example.ui.theme.KairoVibrantBlue
 import com.example.ui.theme.KairoVibrantPurple
 import com.example.ui.theme.LocalKairoColors
+import com.example.updates.GitHubReleasesUpdater
+import com.example.updates.ReleaseItem
+import com.example.updates.UpdaterUiState
+import com.example.updates.WhatsNewEntry
 import java.util.Locale
 
 fun formatTimecode(ms: Long, fps: Int = 30): String {
@@ -603,6 +613,263 @@ fun CommandPaletteDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun KairoUpdateAvailableDialog(
+    release: ReleaseItem,
+    updaterState: UpdaterUiState,
+    whatsNewCatalog: List<WhatsNewEntry>,
+    onDownloadClick: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallClick: () -> Unit,
+    onOpenWhatsNew: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val parsed = remember(release.tag, release.notes, whatsNewCatalog) {
+        GitHubReleasesUpdater.parseReleaseChanges(release, whatsNewCatalog)
+    }
+    val sizeLabel = remember(release.apkSizeBytes) {
+        if (release.apkSizeBytes > 0L) {
+            String.format(Locale.US, "%.1f MB", release.apkSizeBytes / (1024.0 * 1024.0))
+        } else {
+            "APK Ready"
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.5.dp, KairoNeonGreen.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .testTag("startup_update_popup_dialog"),
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF0E121B),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(KairoNeonGreen, KairoVibrantBlue)),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.NewReleases,
+                                contentDescription = null,
+                                tint = Color(0xFF061018),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Update Available!",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KairoPureWhite,
+                            )
+                            Text(
+                                text = "${release.tag} (${release.channel.label}) • Current v${updaterState.installedVersion}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KairoNeonGreen,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dismiss_update_popup_button"),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close update popup", tint = KairoPureWhite)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(270.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (parsed.newFeatures.isNotEmpty()) {
+                        UpdateCategoryCard(
+                            title = "New Features",
+                            icon = Icons.Rounded.AutoAwesome,
+                            accent = KairoNeonGreen,
+                            items = parsed.newFeatures,
+                        )
+                    }
+                    if (parsed.updates.isNotEmpty()) {
+                        UpdateCategoryCard(
+                            title = "Updates & Improvements",
+                            icon = Icons.Rounded.Bolt,
+                            accent = KairoVibrantBlue,
+                            items = parsed.updates,
+                        )
+                    }
+                    if (parsed.patches.isNotEmpty()) {
+                        UpdateCategoryCard(
+                            title = "Patches & Fixes",
+                            icon = Icons.Rounded.Build,
+                            accent = KairoHotPink,
+                            items = parsed.patches,
+                        )
+                    }
+                }
+
+                updaterState.errorMessage?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = KairoHotPink)
+                }
+
+                updaterState.verificationStatus?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updaterState.certificateMatches) KairoNeonGreen else Color(0xFFFACC15),
+                    )
+                }
+
+                updaterState.downloadProgress?.takeIf { it < 100 }?.let { pct ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { (pct / 100f).coerceIn(0f, 1f) },
+                            color = KairoNeonGreen,
+                            trackColor = Color(0xFF1F2738),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("$pct%", style = MaterialTheme.typography.labelSmall, color = KairoPureWhite)
+                        TextButton(onClick = onCancelDownload) {
+                            Text("Cancel", color = KairoHotPink)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E2638))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (updaterState.verifiedApkFile != null) {
+                        Button(
+                            onClick = onInstallClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KairoNeonGreen,
+                                contentColor = Color(0xFF061018),
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("update_popup_install_button"),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (updaterState.certificateMatches) "Install Update Now" else "Install APK (Backup Auto-Saved)",
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    } else if (release.apkAssetUrl != null) {
+                        Button(
+                            onClick = onDownloadClick,
+                            enabled = updaterState.downloadProgress == null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KairoVibrantBlue,
+                                contentColor = KairoPureWhite,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("update_popup_download_button"),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Download & Update ($sizeLabel)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenWhatsNew,
+                            border = BorderStroke(1.dp, KairoVibrantPurple.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("What's New", color = KairoPureWhite)
+                        }
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Later", color = Color(0xFF9CA3AF))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateCategoryCard(
+    title: String,
+    icon: ImageVector,
+    accent: Color,
+    items: List<String>,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accent,
+                )
+            }
+            items.forEach { line ->
+                Text(
+                    text = "• $line",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFE5EAF2),
+                )
             }
         }
     }

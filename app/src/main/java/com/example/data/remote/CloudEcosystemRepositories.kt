@@ -241,6 +241,29 @@ class CloudEcosystemRepository(
         }
     }
 
+    suspend fun pullSyncedProjectsOnce(): Result<List<CloudSyncedProject>> {
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Cloud services unavailable"))
+        val path = "users/$uid/synced_projects"
+        return try {
+            val snap = firestore.collection("users").document(uid)
+                .collection("synced_projects")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(40)
+                .get()
+                .await()
+            val items = snap.documents.mapNotNull {
+                it.toObject(CloudSyncedProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Community Showcase, Comments, Bookmarks, Moderation ---
 
     fun observePosts(): Flow<List<CloudCommunityPost>> =

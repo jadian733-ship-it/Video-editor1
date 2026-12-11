@@ -116,3 +116,54 @@ data class AuditLogEntity(
     val isWarning: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "user_account_state")
+data class UserAccountStateEntity(
+    @PrimaryKey val id: String = "active_user",
+    val uid: String? = null,
+    val email: String? = null,
+    val displayName: String = "Kairo Creator",
+    val handle: String = "@you_kairo",
+    val bio: String = "",
+    val followingHandlesJson: String = "[]",
+    val followerHandlesJson: String = "[]",
+    val likedPostIdsJson: String = "[]",
+    val bookmarkedPostIdsJson: String = "[]",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val cloudSyncedAt: Long? = null,
+)
+
+@Entity(tableName = "short_posts")
+data class ShortPostEntity(
+    @PrimaryKey val id: String,
+    val creatorHandle: String,
+    val title: String,
+    val likesCount: Int = 0,
+    val bookmarksCount: Int = 0,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val syncedToCloud: Boolean = false,
+    val postJson: String,
+)
+
+@Entity(tableName = "artist_tracks")
+data class ArtistTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artistName: String,
+    val bpm: Int = 136,
+    val uriString: String,
+    val isBuiltInStarter: Boolean = false,
+    val acceptedLegalAtMs: Long = System.currentTimeMillis(),
+    val trackJson: String,
+)
+
+@Entity(tableName = "community_messages")
+data class CommunityMessageEntity(
+    @PrimaryKey val id: String,
+    val serverId: String,
+    val channelId: String,
+    val authorName: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val messageJson: String,
+)
+

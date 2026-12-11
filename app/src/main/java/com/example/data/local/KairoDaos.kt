@@ -134,3 +134,76 @@ interface AuditLogDao {
     @Query("DELETE FROM audit_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface UserAccountStateDao {
+    @Query("SELECT * FROM user_account_state WHERE id = 'active_user' LIMIT 1")
+    fun observeActive(): Flow<UserAccountStateEntity?>
+
+    @Query("SELECT * FROM user_account_state WHERE id = 'active_user' LIMIT 1")
+    suspend fun getActive(): UserAccountStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(state: UserAccountStateEntity)
+
+    @Query("DELETE FROM user_account_state")
+    suspend fun clear()
+}
+
+@Dao
+interface ShortPostDao {
+    @Query("SELECT * FROM short_posts ORDER BY createdAtMs DESC")
+    fun observeAll(): Flow<List<ShortPostEntity>>
+
+    @Query("SELECT * FROM short_posts ORDER BY createdAtMs DESC")
+    suspend fun getAll(): List<ShortPostEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(post: ShortPostEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(posts: List<ShortPostEntity>)
+
+    @Query("DELETE FROM short_posts WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM short_posts")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ArtistTrackDao {
+    @Query("SELECT * FROM artist_tracks ORDER BY acceptedLegalAtMs DESC")
+    fun observeAll(): Flow<List<ArtistTrackEntity>>
+
+    @Query("SELECT * FROM artist_tracks ORDER BY acceptedLegalAtMs DESC")
+    suspend fun getAll(): List<ArtistTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(track: ArtistTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<ArtistTrackEntity>)
+
+    @Query("DELETE FROM artist_tracks WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface CommunityMessageDao {
+    @Query("SELECT * FROM community_messages ORDER BY createdAtMs ASC")
+    fun observeAll(): Flow<List<CommunityMessageEntity>>
+
+    @Query("SELECT * FROM community_messages ORDER BY createdAtMs ASC")
+    suspend fun getAll(): List<CommunityMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(message: CommunityMessageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(messages: List<CommunityMessageEntity>)
+
+    @Query("DELETE FROM community_messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+

@@ -9,6 +9,8 @@ import com.example.BuildConfig
 import com.example.core.model.TimelineProjectDocument
 import com.example.data.local.KairoDatabase
 import com.example.data.local.ProjectEntity
+import com.example.data.local.ShortPostEntity
+import com.example.data.local.UserAccountStateEntity
 import com.example.data.local.UserPresetEntity
 import com.example.security.KairoSecurityScanner
 import kotlinx.coroutines.Dispatchers
@@ -59,13 +61,14 @@ data class BackupPresetRecord(
 
 @Serializable
 data class KairoWorkspaceBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appVersion: String = BuildConfig.VERSION_NAME,
     val exportedAtMs: Long = System.currentTimeMillis(),
     val projects: List<BackupProjectRecord> = emptyList(),
     val presets: List<BackupPresetRecord> = emptyList(),
     val artistMusicCatalogJson: String = "[]",
     val discordMessagesJson: String = "[]",
+    val shortsFeedStateJson: String = "",
 )
 
 data class BackupFileSummary(
@@ -140,11 +143,13 @@ class KairoWorkspaceBackupManager(
         }
         val artistFile = File(context.filesDir, "artist_music/catalog.json")
         val discordFile = File(context.filesDir, "discord_community/messages.json")
+        val shortsFile = File(context.filesDir, "shorts_feed/shorts_state.json")
         val payload = KairoWorkspaceBackupPayload(
             projects = projects,
             presets = presets,
             artistMusicCatalogJson = if (artistFile.exists()) artistFile.readText() else "[]",
             discordMessagesJson = if (discordFile.exists()) discordFile.readText() else "[]",
+            shortsFeedStateJson = if (shortsFile.exists()) shortsFile.readText() else "",
         )
         val encoded = json.encodeToString(payload)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -255,6 +260,10 @@ class KairoWorkspaceBackupManager(
             if (payload.discordMessagesJson.length > 4 && payload.discordMessagesJson != "[]") {
                 val dir = File(context.filesDir, "discord_community").apply { mkdirs() }
                 File(dir, "messages.json").writeText(payload.discordMessagesJson)
+            }
+            if (payload.shortsFeedStateJson.isNotBlank()) {
+                val dir = File(context.filesDir, "shorts_feed").apply { mkdirs() }
+                File(dir, "shorts_state.json").writeText(payload.shortsFeedStateJson)
             }
 
             BackupRestoreSummary(

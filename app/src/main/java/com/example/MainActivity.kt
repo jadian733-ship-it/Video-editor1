@@ -41,9 +41,6 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 mainViewModel.attemptAutoSignIn(this@MainActivity)
-                if (prefs.autoCheckUpdates) {
-                    mainViewModel.checkUpdates()
-                }
             }
 
             // CapCut Dual Mode (ThemeMode.SYSTEM / LIGHT_MIST): Crisp light Home hub, obsidian dark Editor.

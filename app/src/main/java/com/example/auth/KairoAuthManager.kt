@@ -10,7 +10,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.example.R
 import com.example.security.KairoEncryptedVault
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -233,7 +232,12 @@ class KairoAuthManager(
     fun resolveWebClientId(context: Context): String? {
         encryptedVault?.getRuntimeWebClientId()?.let { return it }
         return runCatching {
-            context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+            val resId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName,
+            )
+            if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
         }.getOrNull()
     }
 }

@@ -111,6 +111,7 @@ import com.example.core.model.ThemeMode
 import com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL
 import com.example.ui.components.CommandPaletteDialog
 import com.example.ui.components.KairoAuthWelcomeScreen
+import com.example.ui.components.KairoUpdateAvailableDialog
 import com.example.ui.components.PaletteCommand
 import com.example.ui.screens.AiAndVaultScreen
 import com.example.ui.screens.AmvStudioScreen
@@ -210,8 +211,10 @@ fun KairoAppShell(
     }
 
     var hasAutoCheckedUpdates by remember { mutableStateOf(false) }
-    LaunchedEffect(preferences.autoCheckUpdates, preferences.githubRepoOwner, preferences.githubRepoName) {
-        if (!hasAutoCheckedUpdates &&
+    var dismissedUpdatePopupTag by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(prefsLoaded, preferences.autoCheckUpdates, preferences.githubRepoOwner, preferences.githubRepoName) {
+        if (prefsLoaded &&
+            !hasAutoCheckedUpdates &&
             preferences.autoCheckUpdates &&
             preferences.githubRepoOwner.isNotBlank() &&
             preferences.githubRepoName.isNotBlank()
@@ -1170,6 +1173,27 @@ fun KairoAppShell(
                 }.onFailure { navController.navigate(KairoRoute.Community) }
             },
             onDismiss = { showQuickNavSheet = false },
+        )
+    }
+
+    val pendingUpdate = updaterState.newerAvailableUpdate
+    if (pendingUpdate != null &&
+        dismissedUpdatePopupTag != pendingUpdate.tag &&
+        prefsLoaded &&
+        (preferences.hasSeenAuthWelcome || authUser != null || initialVideoLinkId != null)
+    ) {
+        KairoUpdateAvailableDialog(
+            release = pendingUpdate,
+            updaterState = updaterState,
+            whatsNewCatalog = mainViewModel.whatsNewCatalog,
+            onDownloadClick = { mainViewModel.downloadReleaseApk(pendingUpdate) },
+            onCancelDownload = mainViewModel::cancelReleaseDownload,
+            onInstallClick = mainViewModel::launchVerifiedUpdateInstaller,
+            onOpenWhatsNew = {
+                dismissedUpdatePopupTag = pendingUpdate.tag
+                navController.navigate(KairoRoute.WhatsNew) { launchSingleTop = true }
+            },
+            onDismiss = { dismissedUpdatePopupTag = pendingUpdate.tag },
         )
     }
 }

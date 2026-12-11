@@ -126,6 +126,19 @@ jobs:
           body: |
             Automated KAIRO Android build from commit `${{ github.sha }}`.
 
+            ### New Features
+            - Full Room SQLite + Firestore database persistence for creator profiles, projects, For You shorts, likes, bookmarks, artist music & community messages
+            - Startup update checker popup with categorized Features, Updates & Patches plus 1-tap APK install
+            - Google Sign-In welcome flow with offline Skip option & synced cloud backups
+
+            ### Updates & Improvements
+            - Cross-device project & social state restore on Google Sign-In
+            - Non-destructive SQLite Migration(1 -> 2) preserves every local project across APK updates
+
+            ### Patches & Fixes
+            - Resolved CI compile failure when google-services.json is absent (`resolveWebClientId` safe lookup)
+            - Prevented update popup & downloader blocking on certificate checks
+
             Download & install `KAIRO-v1.0.${{ github.run_number }}-debug.apk` directly on Android, or pull updates from **What's New → Check App Updates** inside KAIRO (`jadian733-ship-it/Video-editor1`).
 
             SHA-256: ${{ steps.package.outputs.sha256 }}
