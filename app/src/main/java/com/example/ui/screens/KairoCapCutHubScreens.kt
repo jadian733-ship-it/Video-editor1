@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -59,16 +61,22 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -119,13 +127,20 @@ import com.example.core.model.AspectRatioPreset
 import com.example.core.model.EffectType
 import com.example.core.model.StudioWorkspace
 import com.example.core.model.WorkspaceDensityMode
+import com.example.data.local.ArtistMusicTrack
 import com.example.data.local.ExportJobEntity
+import com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.ProjectEntity
 import com.example.data.local.UserPresetEntity
 import com.example.ui.components.KairoMetricBadge
 import com.example.ui.components.KairoSectionCard
 import com.example.ui.components.formatTimecode
+import com.example.ui.theme.KairoHotPink
+import com.example.ui.theme.KairoNeonGreen
+import com.example.ui.theme.KairoPureWhite
+import com.example.ui.theme.KairoVibrantBlue
+import com.example.ui.theme.KairoVibrantPurple
 import com.example.ui.theme.LocalKairoColors
 import com.example.updates.UpdaterUiState
 import com.example.updates.WhatsNewEntry
@@ -161,6 +176,7 @@ fun CapCutHomeScreen(
     exportJobs: List<ExportJobEntity>,
     whatsNewLatest: WhatsNewEntry?,
     lastViewedReleaseTag: String,
+    artistTracks: List<ArtistMusicTrack> = emptyList(),
     densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     onCreateProject: (title: String, ratio: AspectRatioPreset, fps: Int, isAmv: Boolean, workspace: StudioWorkspace) -> Unit,
@@ -178,14 +194,37 @@ fun CapCutHomeScreen(
     onOpenEffects: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCommandPalette: () -> Unit,
+    onOpenCommunity: () -> Unit = {},
+    onOpenArtistMusic: () -> Unit = {},
+    onOpenViralHub: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
+    onOpenLegal: () -> Unit = {},
+    onOpenTutorials: () -> Unit = {},
+    onOpenForYou: () -> Unit = {},
+    onOpenChaosZone: () -> Unit = {},
+    onOpenQuickMenu: () -> Unit = {},
+    onImportRemixCode: (String) -> Unit = {},
 ) {
     val kairoColors = LocalKairoColors.current
     val context = LocalContext.current
     var showAllToolsSheet by remember { mutableStateOf(false) }
     var showWorkstationInfoSheet by remember { mutableStateOf(false) }
     var showNewProjectQuickDialog by remember { mutableStateOf(false) }
+    var showRemixPasteDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ProjectEntity?>(null) }
     var activePickerConfig by remember { mutableStateOf<HomePickerConfig?>(null) }
+    val hasUnreadWhatsNew = whatsNewLatest != null && whatsNewLatest.versionTag != lastViewedReleaseTag
+    val openVelvetDiscord: () -> Unit = {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(KAIRO_VELVET_MIDNIGHT_DISCORD_URL)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+        }.onFailure {
+            onOpenCommunity()
+        }
+    }
 
     val launchVisualStudioPicker: (String, StudioWorkspace, Boolean) -> Unit = { title, ws, amv ->
         activePickerConfig = HomePickerConfig(
@@ -350,74 +389,74 @@ fun CapCutHomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color(0xFF0B0D11)),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
-        // 1. Edge-to-Edge CapCut Hero Banner fading smoothly into White
+        // 1. Edge-to-Edge CapCut Obsidian Hero Banner fading cleanly into #0B0D11
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(238.dp)
+                    .height(234.dp)
                     .clickable { onOpenKairoLab() }
                     .testTag("home_hero_banner"),
             ) {
-                // Stylized Atmospheric Studio Prism Backdrop + Fade-to-White
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(
                         brush = Brush.linearGradient(
-                            colors = listOf(Color(0xFF0A142E), Color(0xFF1F1147), Color(0xFF0A4056)),
+                            colors = listOf(Color(0xFF080D1B), Color(0xFF1A103C), Color(0xFF072B3B)),
                             start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height * 0.75f),
+                            end = Offset(size.width, size.height * 0.78f),
                         ),
                     )
-                    val cyanRadius = (size.width * 0.45f).coerceAtLeast(1f)
+                    val cyanRadius = (size.width * 0.48f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color(0x8800E5FF), Color.Transparent),
-                            center = Offset(size.width * 0.78f, size.height * 0.25f),
+                            colors = listOf(Color(0x7000E5FF), Color.Transparent),
+                            center = Offset(size.width * 0.80f, size.height * 0.25f),
                             radius = cyanRadius,
                         ),
-                        center = Offset(size.width * 0.78f, size.height * 0.25f),
+                        center = Offset(size.width * 0.80f, size.height * 0.25f),
                         radius = cyanRadius,
                     )
                     val pinkRadius = (size.width * 0.42f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color(0x77FF2A6D), Color.Transparent),
-                            center = Offset(size.width * 0.22f, size.height * 0.35f),
+                            colors = listOf(Color(0x66FF2A6D), Color.Transparent),
+                            center = Offset(size.width * 0.20f, size.height * 0.35f),
                             radius = pinkRadius,
                         ),
-                        center = Offset(size.width * 0.22f, size.height * 0.35f),
+                        center = Offset(size.width * 0.20f, size.height * 0.35f),
                         radius = pinkRadius,
                     )
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.55f to Color(0x88142E4C),
-                            0.84f to Color(0xDDEAF7FF),
-                            1.0f to Color.White,
+                            0.55f to Color(0x660B0D11),
+                            0.85f to Color(0xDD0B0D11),
+                            1.0f to Color(0xFF0B0D11),
                         ),
                     )
                 }
 
-                // Top floating status bar actions: KAIRO ALL FREE pill + Search circle
+                // Top floating status bar actions: KAIRO ALL FREE + What's New + Tutorials + Settings + Search
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
                         onClick = { showWorkstationInfoSheet = true },
                         shape = CircleShape,
-                        color = Color(0x55000000),
+                        color = Color(0x99141820),
+                        border = BorderStroke(1.dp, kairoColors.kairoCyan.copy(alpha = 0.45f)),
                         modifier = Modifier.testTag("home_workstation_badge"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -428,7 +467,7 @@ fun CapCutHomeScreen(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = "KAIRO • ALL FREE",
+                                text = "KAIRO • FREE",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
@@ -436,22 +475,100 @@ fun CapCutHomeScreen(
                         }
                     }
 
-                    Surface(
-                        onClick = onOpenCommandPalette,
-                        shape = CircleShape,
-                        color = Color(0x55000000),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_command_palette_button"),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = "Search tools & actions",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        Surface(
+                            onClick = onOpenWhatsNew,
+                            shape = CircleShape,
+                            color = Color(0x99141820),
+                            border = BorderStroke(1.dp, if (hasUnreadWhatsNew) kairoColors.kairoCyan else Color(0xFF283142)),
+                            modifier = Modifier.testTag("home_whats_new_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NewReleases,
+                                    contentDescription = "What's New",
+                                    tint = kairoColors.kairoCyan,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "What's New",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (hasUnreadWhatsNew) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(kairoColors.kairoCyan),
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenTutorials,
+                            shape = CircleShape,
+                            color = Color(0x99141820),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_tutorials_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Outlined.SmartDisplay,
+                                    contentDescription = "Video Tutorials",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenSettings,
+                            shape = CircleShape,
+                            color = Color(0x99141820),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_settings_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Settings,
+                                    contentDescription = "Settings & Vault",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenCommandPalette,
+                            shape = CircleShape,
+                            color = Color(0x99141820),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_command_palette_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = "Search tools & actions",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -460,14 +577,14 @@ fun CapCutHomeScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 16.dp, vertical = 22.dp),
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Try AI trends in Kairo Lab",
+                        text = "Try Puter & Any AI trends in Kairo Lab",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.94f),
+                        color = kairoColors.kairoCyan,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -483,7 +600,7 @@ fun CapCutHomeScreen(
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.25f)),
+                                .background(kairoColors.kairoCyan.copy(alpha = 0.25f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -498,7 +615,7 @@ fun CapCutHomeScreen(
             }
         }
 
-        // 2. Dual Soft-Cyan Action Cards ("New project" + "Edit photo [Kairo Gen]")
+        // 2. Dual Obsidian Cyan Action Cards ("New project" + "Edit photo [Kairo Gen]")
         item {
             Row(
                 modifier = Modifier
@@ -511,10 +628,11 @@ fun CapCutHomeScreen(
                 Surface(
                     onClick = { launchVisualStudioPicker("Kairo Video", StudioWorkspace.EDIT, false) },
                     shape = RoundedCornerShape(16.dp),
-                    color = kairoColors.homeCyanTile,
+                    color = Color(0xFF0E2A36),
+                    border = BorderStroke(1.dp, kairoColors.kairoCyan.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .weight(1.38f)
-                        .height(92.dp)
+                        .height(90.dp)
                         .testTag("new_studio_project_button"),
                 ) {
                     Column(
@@ -524,24 +642,24 @@ fun CapCutHomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(kairoColors.kairoCyan),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Rounded.Add,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
+                                tint = Color(0xFF061018),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                         Spacer(Modifier.height(7.dp))
                         Text(
                             text = "New project",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                         )
                     }
                 }
@@ -550,10 +668,11 @@ fun CapCutHomeScreen(
                     Surface(
                         onClick = { launchPhotoStudioPicker("Kairo Photo", StudioWorkspace.COLOUR) },
                         shape = RoundedCornerShape(16.dp),
-                        color = kairoColors.homeCyanTile,
+                        color = Color(0xFF141820),
+                        border = BorderStroke(1.dp, Color(0xFF252D3D)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(92.dp)
+                            .height(90.dp)
                             .testTag("edit_photo_project_button"),
                     ) {
                         Column(
@@ -563,15 +682,15 @@ fun CapCutHomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF1E293B)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     Icons.Rounded.Image,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = kairoColors.kairoCyan,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -580,15 +699,14 @@ fun CapCutHomeScreen(
                                 text = "Edit photo",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = Color.White,
                             )
                         }
                     }
 
-                    // Signature top-right floating badge rebranded from Seedream 5.5 -> Kairo Gen
                     Surface(
                         shape = CircleShape,
-                        color = Color.White,
+                        color = kairoColors.kairoCyan,
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -597,8 +715,8 @@ fun CapCutHomeScreen(
                         Text(
                             text = "Kairo Gen",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF061018),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -606,7 +724,51 @@ fun CapCutHomeScreen(
             }
         }
 
-        // 2b. Compact Segmented Editing Mode Switcher (Easy | Normal | Advanced)
+        // 2b. Easy 1-Tap Vibrant Shortcuts: For You (Pink) | Chaos Zone (Green) | 1,000+ FX (Purple) | All Pages (Blue)
+        item {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HomeQuickTile(
+                    label = "For You",
+                    icon = Icons.Rounded.SmartDisplay,
+                    accent = KairoHotPink,
+                    onClick = onOpenForYou,
+                    tag = "home_quick_for_you",
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickTile(
+                    label = "Chaos Zone",
+                    icon = Icons.Rounded.Casino,
+                    accent = KairoNeonGreen,
+                    onClick = onOpenChaosZone,
+                    tag = "home_quick_chaos",
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickTile(
+                    label = "1,000+ FX",
+                    icon = Icons.Rounded.AutoAwesome,
+                    accent = KairoVibrantPurple,
+                    onClick = onOpenEffects,
+                    tag = "home_quick_fx",
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickTile(
+                    label = "All Pages",
+                    icon = Icons.Rounded.GridView,
+                    accent = KairoVibrantBlue,
+                    onClick = onOpenQuickMenu,
+                    tag = "home_quick_menu",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // 2c. Compact Segmented Editing Mode Switcher (Easy | Normal | Advanced)
         item {
             Spacer(Modifier.height(10.dp))
             Column(
@@ -624,12 +786,12 @@ fun CapCutHomeScreen(
                         text = "Editing Mode",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = Color.White,
                     )
                     Text(
                         text = densityMode.description,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFF9CA3AF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 8.dp),
@@ -639,7 +801,8 @@ fun CapCutHomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(Color(0xFF141820))
+                        .border(1.dp, Color(0xFF232A38), RoundedCornerShape(12.dp))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -648,7 +811,7 @@ fun CapCutHomeScreen(
                         Surface(
                             onClick = { onSetDensityMode(mode) },
                             shape = RoundedCornerShape(9.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            color = if (selected) kairoColors.kairoCyan else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(34.dp)
@@ -659,11 +822,93 @@ fun CapCutHomeScreen(
                                     text = mode.label,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (selected) Color(0xFF061018) else Color(0xFF9CA3AF),
                                 )
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 2c. Ecosystem Quick Rail: Velvet & Midnight Discord + What's New + Artists Music + Video Guide + Viral Remix
+        item {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    HomeEcosystemPill(
+                        label = "Velvet & Midnight Discord",
+                        icon = Icons.Rounded.Public,
+                        tint = Color(0xFFA855F7),
+                        onClick = openVelvetDiscord,
+                        tag = "home_velvet_midnight_discord_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "What's New",
+                        icon = Icons.Rounded.NewReleases,
+                        tint = kairoColors.kairoCyan,
+                        onClick = onOpenWhatsNew,
+                        tag = "home_whats_new_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Artist Music",
+                        icon = Icons.Rounded.MusicNote,
+                        tint = Color(0xFF34D399),
+                        onClick = onOpenArtistMusic,
+                        tag = "home_artist_music_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Communities",
+                        icon = Icons.Rounded.Groups,
+                        tint = Color(0xFF38BDF8),
+                        onClick = onOpenCommunity,
+                        tag = "home_community_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Video Guides",
+                        icon = Icons.Outlined.SmartDisplay,
+                        tint = Color(0xFFFBBF24),
+                        onClick = onOpenTutorials,
+                        tag = "home_tutorials_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Go Viral & Remix",
+                        icon = Icons.Rounded.Bolt,
+                        tint = Color(0xFFFF4D6D),
+                        onClick = onOpenViralHub,
+                        tag = "home_viral_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Paste KAIRO-RMX",
+                        icon = Icons.Rounded.QrCode2,
+                        tint = Color(0xFF93C5FD),
+                        onClick = { showRemixPasteDialog = true },
+                        tag = "home_paste_remix_pill",
+                    )
+                }
+                item {
+                    HomeEcosystemPill(
+                        label = "Legal",
+                        icon = Icons.Rounded.Gavel,
+                        tint = Color(0xFFCBD5E1),
+                        onClick = onOpenLegal,
+                        tag = "home_legal_pill",
+                    )
                 }
             }
         }
@@ -801,8 +1046,8 @@ fun CapCutHomeScreen(
                         modifier = Modifier
                             .size(78.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                            .background(Color(0xFF141820))
+                            .border(1.dp, Color(0xFF263042), RoundedCornerShape(10.dp))
                             .clickable { showNewProjectQuickDialog = true }
                             .testTag("empty_create_project_button"),
                         contentAlignment = Alignment.Center,
@@ -811,26 +1056,27 @@ fun CapCutHomeScreen(
                             Icon(
                                 Icons.Rounded.Add,
                                 contentDescription = "Blank project",
-                                tint = MaterialTheme.colorScheme.onBackground,
+                                tint = kairoColors.kairoCyan,
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
                                 text = "Blank cut",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFFD1D5DB),
                             )
                         }
                     }
                 }
 
-                // Fill subtle CapCut placeholder tiles when few local projects exist
+                // Subtle Obsidian placeholder tiles when few local projects exist
                 val ghostSlots = (3 - recentList.size).coerceAtLeast(0)
-                items(ghostSlots) { idx ->
+                items(ghostSlots) { _ ->
                     Box(
                         modifier = Modifier
                             .size(78.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+                            .background(Color(0xFF141820).copy(alpha = 0.65f))
+                            .border(1.dp, Color(0xFF1E2534), RoundedCornerShape(10.dp)),
                     )
                 }
             }
@@ -844,7 +1090,8 @@ fun CapCutHomeScreen(
                 val active = runningJobs.first()
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = kairoColors.homeCyanTile.copy(alpha = 0.5f),
+                    color = Color(0xFF102531),
+                    border = BorderStroke(1.dp, kairoColors.kairoCyan.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
@@ -853,27 +1100,27 @@ fun CapCutHomeScreen(
                         Text(
                             "Exporting ${active.projectTitle} (${active.progressPercent}%)",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = Color.White,
                         )
                         LinearProgressIndicator(
                             progress = { (active.progressPercent / 100f).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                            color = kairoColors.kairoCyanDeep,
+                            color = kairoColors.kairoCyan,
                         )
                     }
                 }
             }
         }
 
-        // 4. Exact 3-Column CapCut 18-Tool Grid (Clean icons + centered labels, zero noisy cards)
+        // 4. Exact 3-Column CapCut Obsidian 18-Tool Grid (Clean icons + centered labels)
         item {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             val rows = remember(homeTools) { homeTools.chunked(3) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 rows.forEach { rowTools ->
                     Row(
@@ -886,9 +1133,11 @@ fun CapCutHomeScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF12161E))
+                                    .border(1.dp, Color(0xFF1D2432), RoundedCornerShape(14.dp))
                                     .clickable { tool.onClick() }
-                                    .padding(vertical = 4.dp, horizontal = 4.dp)
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
                                     .testTag("home_tool_${tool.id}"),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -896,8 +1145,8 @@ fun CapCutHomeScreen(
                                 Icon(
                                     imageVector = tool.icon,
                                     contentDescription = tool.label,
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(25.dp),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(23.dp),
                                 )
                                 Text(
                                     text = tool.label,
@@ -905,7 +1154,7 @@ fun CapCutHomeScreen(
                                         fontSize = 11.5.sp,
                                         lineHeight = 14.sp,
                                     ),
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    color = Color(0xFFE2E8F0),
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -1016,6 +1265,7 @@ fun CapCutHomeScreen(
             initialTab = cfg.initialTab,
             allowMultiple = cfg.allowMultiple,
             libraryAssets = assets,
+            artistTracks = artistTracks,
             onConfirmSelection = { result ->
                 onCreateProjectFromSelection(
                     cfg.projectTitle,
@@ -1028,6 +1278,38 @@ fun CapCutHomeScreen(
                 activePickerConfig = null
             },
             onDismiss = { activePickerConfig = null },
+        )
+    }
+
+    if (showRemixPasteDialog) {
+        var rmxInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showRemixPasteDialog = false },
+            title = { Text("Import KAIRO-RMX Code") },
+            text = {
+                OutlinedTextField(
+                    value = rmxInput,
+                    onValueChange = { rmxInput = it },
+                    label = { Text("Paste KAIRO-RMX: code") },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth().testTag("home_remix_code_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (rmxInput.isNotBlank()) {
+                            onImportRemixCode(rmxInput.trim())
+                            showRemixPasteDialog = false
+                        }
+                    },
+                    modifier = Modifier.testTag("home_import_remix_confirm"),
+                ) { Text("Open Remix") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemixPasteDialog = false }) { Text("Cancel") }
+            },
         )
     }
 
@@ -1144,6 +1426,8 @@ fun KairoLabScreen(
     onOpenEffectsCatalog: () -> Unit,
     onOpenStudioWithEffect: (EffectType) -> Unit,
     onOpenStudioWorkspace: (StudioWorkspace) -> Unit,
+    onOpenChaosZone: () -> Unit = {},
+    onOpenForYou: () -> Unit = {},
 ) {
     val kairoColors = LocalKairoColors.current
     LazyColumn(
@@ -1161,6 +1445,37 @@ fun KairoLabScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    onClick = onOpenChaosZone,
+                    shape = RoundedCornerShape(18.dp),
+                    color = KairoNeonGreen.copy(alpha = 0.14f),
+                    border = BorderStroke(1.2.dp, KairoNeonGreen.copy(alpha = 0.65f)),
+                    modifier = Modifier.weight(1f).testTag("lab_open_chaos_button"),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        KairoMetricBadge("FUN & SOUNDS", accent = KairoNeonGreen, icon = Icons.Rounded.Casino)
+                        Text("Vibe & Chaos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Aura Tapper, Meme SFX & Roulette", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(
+                    onClick = onOpenForYou,
+                    shape = RoundedCornerShape(18.dp),
+                    color = KairoHotPink.copy(alpha = 0.14f),
+                    border = BorderStroke(1.2.dp, KairoHotPink.copy(alpha = 0.65f)),
+                    modifier = Modifier.weight(1f).testTag("lab_open_foryou_button"),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        KairoMetricBadge("SHORTS FEED", accent = KairoHotPink, icon = Icons.Rounded.SmartDisplay)
+                        Text("TikTok For You", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Search clips, like & follow creators", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
 
@@ -1457,12 +1772,83 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun HomeQuickTile(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = modifier
+            .height(66.dp)
+            .testTag(tag),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = KairoPureWhite,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeEcosystemPill(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color(0xFF141820),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+        modifier = Modifier.testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
 fun MeHubScreen(
     displayName: String?,
     email: String?,
     projectCount: Int,
     pluginCount: Int,
     updaterState: UpdaterUiState,
+    followersCount: Int = 0,
+    followingCount: Int = 0,
+    auraScore: Int = 950,
     onOpenProfile: () -> Unit,
     onOpenCommunity: () -> Unit,
     onOpenTeams: () -> Unit,
@@ -1470,7 +1856,14 @@ fun MeHubScreen(
     onOpenNotifications: () -> Unit,
     onOpenWhatsNew: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenArtistMusic: () -> Unit = {},
+    onOpenViralHub: () -> Unit = {},
+    onOpenLegal: () -> Unit = {},
+    onOpenTutorials: () -> Unit = {},
+    onOpenForYou: () -> Unit = {},
+    onOpenChaosZone: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val kairoColors = LocalKairoColors.current
     LazyColumn(
         modifier = Modifier
@@ -1483,7 +1876,8 @@ fun MeHubScreen(
             Surface(
                 onClick = onOpenProfile,
                 shape = RoundedCornerShape(18.dp),
-                color = kairoColors.homeCyanTile,
+                color = Color(0xFF141820),
+                border = BorderStroke(1.5.dp, KairoHotPink.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth().testTag("me_profile_card"),
             ) {
                 Row(
@@ -1495,33 +1889,39 @@ fun MeHubScreen(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(Brush.linearGradient(listOf(KairoHotPink, KairoVibrantPurple, KairoVibrantBlue))),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Rounded.Person, contentDescription = null, tint = KairoPureWhite, modifier = Modifier.size(28.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayName ?: "Kairo Creator",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
+                            color = KairoPureWhite,
                         )
                         Text(
-                            text = email ?: "Tap to sign in with Google for Cloud Sync & Community",
+                            text = email ?: "Tap to sign in with Google or set Runtime Vault Keys",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFFD1D5DB),
                         )
                     }
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = KairoNeonGreen)
                 }
             }
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KairoMetricBadge("$projectCount Projects", accent = MaterialTheme.colorScheme.secondary, icon = Icons.Rounded.FolderOpen)
-                KairoMetricBadge("50 Shaders", accent = kairoColors.purpleGlow, icon = Icons.Rounded.AutoAwesome)
-                KairoMetricBadge("$pluginCount Plugins", accent = kairoColors.kairoCyanDeep, icon = Icons.Rounded.Extension)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KairoMetricBadge("$followersCount Followers", accent = KairoHotPink, icon = Icons.Rounded.Groups)
+                KairoMetricBadge("$followingCount Following", accent = KairoVibrantBlue, icon = Icons.Rounded.Person)
+                KairoMetricBadge("$auraScore Aura", accent = KairoNeonGreen, icon = Icons.Rounded.Bolt)
+                KairoMetricBadge("$projectCount Projects", accent = KairoVibrantPurple, icon = Icons.Rounded.FolderOpen)
+                KairoMetricBadge("$pluginCount Plugins", accent = KairoPureWhite, icon = Icons.Rounded.Extension)
             }
         }
 
@@ -1532,22 +1932,63 @@ fun MeHubScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
                 Column {
-                    MeHubRow("Community Showcase", "Edits, AMVs, shader recipes & weekly challenges", Icons.Rounded.Public, onOpenCommunity)
+                    MeHubRow(
+                        "TikTok For You Video Feed",
+                        "Swipe edits, search #tags, follow creators & post clips",
+                        Icons.Rounded.SmartDisplay,
+                        onOpenForYou,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow(
+                        "Vibe & Chaos Zone (Random Fun)",
+                        "Aura Beat Tapper game, Meme Soundboard & Edit Roulette",
+                        Icons.Rounded.Casino,
+                        onOpenChaosZone,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow(
+                        "What's New & 1,000 Planned Features",
+                        "Release notes, speed updates & searchable 1,000-feature roadmap",
+                        Icons.Rounded.AutoAwesome,
+                        onOpenWhatsNew,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow(
+                        "Join Velvet & Midnight Discord",
+                        "Video tutorials, hangouts & meet friends • discord.gg/EHTRbjJuYh",
+                        Icons.Rounded.Public,
+                    ) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(KAIRO_VELVET_MIDNIGHT_DISCORD_URL)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        }.onFailure { onOpenCommunity() }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow("Discord Communities & Showcase", "Servers, channels, collab lounge, creator showcase", Icons.Rounded.Groups, onOpenCommunity)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow("Artists Music Directory", "Royalty-free sync tracks & publish your original music", Icons.Rounded.GraphicEq, onOpenArtistMusic)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow("Creator Teams", "Shared project sync & team reviews", Icons.Rounded.Groups, onOpenTeams)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MeHubRow("Sandboxed Plugin Hub", "Install & verify OpenGL ES / DSP manifests", Icons.Rounded.Extension, onOpenPlugins)
+                    MeHubRow("Go Viral & Remix Codes", "Generate KAIRO-RMX codes & social viral hooks", Icons.Rounded.Bolt, onOpenViralHub)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow("Video Tutorials & Guides", "Interactive lessons & editor walkthrough", Icons.Outlined.SmartDisplay, onOpenTutorials)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow("Plugin Dev Studio & Sandbox", "Visual IDE, SHA-256 validator & zero-DCL runtime", Icons.Rounded.Extension, onOpenPlugins)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow("Notifications & Alerts", "Export alerts, comments & team updates", Icons.Rounded.Notifications, onOpenNotifications)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MeHubRow("What's New", "Release history & workstation changelog", Icons.Rounded.AutoAwesome, onOpenWhatsNew)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow(
-                        "Settings & GitHub APK Updater",
-                        "v${updaterState.installedVersion} • ${if (updaterState.releases.isNotEmpty()) "${updaterState.releases.size} release(s)" else "CI Auto-Build"}",
+                        "Encrypted Vault, Anti-Virus & Updates",
+                        "v${updaterState.installedVersion} • Puter AI, Runtime Env Vars & .kairobackup",
                         Icons.Rounded.Settings,
                         onOpenSettings,
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeHubRow("Legal, Terms, Artist License & DMCA", "Free Forever • kaydankotze17@gmail.com", Icons.Rounded.CheckCircle, onOpenLegal)
                 }
             }
         }

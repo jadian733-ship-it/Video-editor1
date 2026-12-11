@@ -1,7 +1,9 @@
 package com.example.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,7 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -28,15 +33,35 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -45,6 +70,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,6 +81,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -80,6 +108,7 @@ import com.example.core.model.KairoRoute
 import com.example.core.model.OrientationPolicy
 import com.example.core.model.StudioWorkspace
 import com.example.core.model.ThemeMode
+import com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL
 import com.example.ui.components.CommandPaletteDialog
 import com.example.ui.components.PaletteCommand
 import com.example.ui.screens.AmvStudioScreen
@@ -87,7 +116,14 @@ import com.example.ui.screens.CapCutHomeScreen
 import com.example.ui.screens.CommunityScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.EffectsCatalogScreen
+import com.example.ui.screens.KairoAiTokenConfigSheet
+import com.example.ui.screens.KairoArtistMusicScreen
+import com.example.ui.screens.KairoChaosScreen
 import com.example.ui.screens.KairoLabScreen
+import com.example.ui.screens.KairoLegalScreen
+import com.example.ui.screens.KairoShortsFeedScreen
+import com.example.ui.screens.KairoVideoTutorialSheet
+import com.example.ui.screens.KairoViralGrowthScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MeHubScreen
 import com.example.ui.screens.NotificationsScreen
@@ -98,7 +134,12 @@ import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.TeamsScreen
 import com.example.ui.screens.TemplatesScreen
 import com.example.ui.screens.WhatsNewScreen
+import com.example.ui.theme.KairoHotPink
+import com.example.ui.theme.KairoNeonGreen
+import com.example.ui.theme.KairoPureWhite
 import com.example.ui.theme.KairoTheme
+import com.example.ui.theme.KairoVibrantBlue
+import com.example.ui.theme.KairoVibrantPurple
 import com.example.ui.theme.LocalKairoColors
 import com.example.ui.viewmodel.CloudEcosystemViewModel
 import com.example.ui.viewmodel.MainViewModel
@@ -110,6 +151,7 @@ private data class PrimaryNavItem(
     val unselectedIcon: ImageVector,
     val route: KairoRoute,
     val tag: String,
+    val activeTint: Color,
 )
 
 @Composable
@@ -133,6 +175,12 @@ fun KairoAppShell(
     val auditLogs by mainViewModel.auditLogs.collectAsStateWithLifecycle()
     val authUser by mainViewModel.authUser.collectAsStateWithLifecycle()
     val bannerMessage by mainViewModel.bannerMessage.collectAsStateWithLifecycle()
+    val vaultSummary by mainViewModel.vaultSummary.collectAsStateWithLifecycle()
+    val artistMusicTracks by mainViewModel.artistMusicTracks.collectAsStateWithLifecycle()
+    val discordMessages by mainViewModel.discordMessages.collectAsStateWithLifecycle()
+    val shortsState by mainViewModel.shortsState.collectAsStateWithLifecycle()
+    val backups by mainViewModel.backups.collectAsStateWithLifecycle()
+    val appIntegrity by mainViewModel.appIntegrity.collectAsStateWithLifecycle()
 
     LaunchedEffect(preferences.orientationPolicy) {
         val activity = context as? Activity ?: return@LaunchedEffect
@@ -179,17 +227,18 @@ fun KairoAppShell(
     val isInEditorRoute = currentDestination?.hasRoute<KairoRoute.Studio>() == true ||
         currentDestination?.hasRoute<KairoRoute.AmvStudio>() == true
     val isHomeRoute = currentDestination?.hasRoute<KairoRoute.Home>() == true
+    val isShortsRoute = currentDestination?.hasRoute<KairoRoute.ShortsFeed>() == true
     val isTopHubRoute = currentDestination?.hasRoute<KairoRoute.Home>() == true ||
+        currentDestination?.hasRoute<KairoRoute.ShortsFeed>() == true ||
         currentDestination?.hasRoute<KairoRoute.Templates>() == true ||
         currentDestination?.hasRoute<KairoRoute.KairoLab>() == true ||
-        currentDestination?.hasRoute<KairoRoute.Library>() == true ||
         currentDestination?.hasRoute<KairoRoute.Me>() == true
     val hubDarkMode = preferences.themeMode == ThemeMode.DARK_GRAPHITE
 
-    // Keep system status bar & navigation bar icons readable across CapCut Light Home & Dark Studio
+    // Keep system status bar & navigation bar icons readable across Obsidian Home/Shorts/Studio & Hub tabs
     if (!view.isInEditMode) {
-        val lightStatusBar = !isInEditorRoute && !isHomeRoute && !hubDarkMode
-        val lightNavBar = !isInEditorRoute && !hubDarkMode
+        val lightStatusBar = !isInEditorRoute && !isHomeRoute && !isShortsRoute && !hubDarkMode
+        val lightNavBar = !isInEditorRoute && !isHomeRoute && !isShortsRoute && !hubDarkMode
         SideEffect {
             runCatching {
                 val window = (context as? Activity)?.window ?: return@SideEffect
@@ -201,15 +250,18 @@ fun KairoAppShell(
     }
 
     var showCommandPalette by remember { mutableStateOf(false) }
+    var showQuickNavSheet by remember { mutableStateOf(false) }
+    var showTutorialSheet by remember { mutableStateOf(false) }
+    var showSettingsAiTokenSheet by remember { mutableStateOf(false) }
     var studioPaletteCommands by remember { mutableStateOf<List<PaletteCommand>>(emptyList()) }
 
     val primaryTabs = remember {
         listOf(
-            PrimaryNavItem("Edit", Icons.Rounded.ContentCut, Icons.Outlined.ContentCut, KairoRoute.Home, "nav_home"),
-            PrimaryNavItem("Templates", Icons.Rounded.Layers, Icons.Outlined.Layers, KairoRoute.Templates, "nav_templates"),
-            PrimaryNavItem("Kairo Lab", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, KairoRoute.KairoLab, "nav_kairo_lab"),
-            PrimaryNavItem("Library", Icons.Rounded.Folder, Icons.Outlined.Folder, KairoRoute.Library, "nav_library"),
-            PrimaryNavItem("Me", Icons.Rounded.Person, Icons.Outlined.PersonOutline, KairoRoute.Me, "nav_me"),
+            PrimaryNavItem("Edit", Icons.Rounded.ContentCut, Icons.Outlined.ContentCut, KairoRoute.Home, "nav_home", KairoVibrantBlue),
+            PrimaryNavItem("For You", Icons.Rounded.SmartDisplay, Icons.Outlined.SmartDisplay, KairoRoute.ShortsFeed, "nav_shorts_feed", KairoHotPink),
+            PrimaryNavItem("Templates", Icons.Rounded.Layers, Icons.Outlined.Layers, KairoRoute.Templates, "nav_templates", KairoVibrantPurple),
+            PrimaryNavItem("Lab & Fun", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, KairoRoute.KairoLab, "nav_kairo_lab", KairoNeonGreen),
+            PrimaryNavItem("Me", Icons.Rounded.Person, Icons.Outlined.PersonOutline, KairoRoute.Me, "nav_me", KairoPureWhite),
         )
     }
 
@@ -232,12 +284,15 @@ fun KairoAppShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (!useNavRail && isTopHubRoute) {
+                    val isObsidianBar = isHomeRoute || isShortsRoute
+                    val navBg = if (isObsidianBar) Color(0xFF0A0C12) else MaterialTheme.colorScheme.surface
+                    val navDivider = if (isObsidianBar) Color(0xFF1E2430) else MaterialTheme.colorScheme.outlineVariant
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                        color = navBg,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(thickness = 1.dp, color = navDivider)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -248,16 +303,16 @@ fun KairoAppShell(
                                 primaryTabs.forEach { item ->
                                     val selected = when (item.route) {
                                         KairoRoute.Home -> currentDestination?.hasRoute<KairoRoute.Home>() == true
+                                        KairoRoute.ShortsFeed -> currentDestination?.hasRoute<KairoRoute.ShortsFeed>() == true
                                         KairoRoute.Templates -> currentDestination?.hasRoute<KairoRoute.Templates>() == true
                                         KairoRoute.KairoLab -> currentDestination?.hasRoute<KairoRoute.KairoLab>() == true
-                                        KairoRoute.Library -> currentDestination?.hasRoute<KairoRoute.Library>() == true
                                         KairoRoute.Me -> currentDestination?.hasRoute<KairoRoute.Me>() == true
                                         else -> false
                                     }
-                                    val tint = if (selected) {
-                                        MaterialTheme.colorScheme.onBackground
-                                    } else {
-                                        kairoColors.navInactive
+                                    val tint = when {
+                                        selected -> if (isObsidianBar || hubDarkMode) item.activeTint else item.activeTint.takeUnless { it == KairoPureWhite } ?: MaterialTheme.colorScheme.onBackground
+                                        isObsidianBar -> Color(0xFF8B95A7)
+                                        else -> kairoColors.navInactive
                                     }
                                     Column(
                                         modifier = Modifier
@@ -306,7 +361,7 @@ fun KairoAppShell(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .then(
-                        if (!isHomeRoute && !isInEditorRoute) {
+                        if (!isHomeRoute && !isShortsRoute && !isInEditorRoute) {
                             Modifier.windowInsetsPadding(WindowInsets.statusBars)
                         } else {
                             Modifier
@@ -321,9 +376,9 @@ fun KairoAppShell(
                         primaryTabs.forEach { item ->
                             val selected = when (item.route) {
                                 KairoRoute.Home -> currentDestination?.hasRoute<KairoRoute.Home>() == true
+                                KairoRoute.ShortsFeed -> currentDestination?.hasRoute<KairoRoute.ShortsFeed>() == true
                                 KairoRoute.Templates -> currentDestination?.hasRoute<KairoRoute.Templates>() == true
                                 KairoRoute.KairoLab -> currentDestination?.hasRoute<KairoRoute.KairoLab>() == true
-                                KairoRoute.Library -> currentDestination?.hasRoute<KairoRoute.Library>() == true
                                 KairoRoute.Me -> currentDestination?.hasRoute<KairoRoute.Me>() == true
                                 else -> false
                             }
@@ -345,17 +400,22 @@ fun KairoAppShell(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Clean Sub-Page Back Header when pushed from Kairo Lab / Library / Me
+                    // Clean Sub-Page Back Header with 1-Tap Quick Menu & Home jump so navigation is effortless
                     val subPageTitle = when {
                         currentDestination?.hasRoute<KairoRoute.Effects>() == true -> "OpenGL ES Shaders"
                         currentDestination?.hasRoute<KairoRoute.Discover>() == true -> "Discover Kairo"
-                        currentDestination?.hasRoute<KairoRoute.Community>() == true -> "Community Showcase"
+                        currentDestination?.hasRoute<KairoRoute.Community>() == true -> "Discord & Community Hub"
                         currentDestination?.hasRoute<KairoRoute.Teams>() == true -> "Creator Teams"
-                        currentDestination?.hasRoute<KairoRoute.Plugins>() == true -> "Plugin Hub"
+                        currentDestination?.hasRoute<KairoRoute.Plugins>() == true -> "Plugin Dev Studio & Sandbox"
+                        currentDestination?.hasRoute<KairoRoute.ArtistMusic>() == true -> "Artists Music Directory"
+                        currentDestination?.hasRoute<KairoRoute.Legal>() == true -> "Legal, Terms & DMCA"
+                        currentDestination?.hasRoute<KairoRoute.ViralHub>() == true -> "Go Viral & Remix Codes"
                         currentDestination?.hasRoute<KairoRoute.Notifications>() == true -> "Alerts"
-                        currentDestination?.hasRoute<KairoRoute.Profile>() == true -> "Profile & Cloud Space"
-                        currentDestination?.hasRoute<KairoRoute.Settings>() == true -> "Settings & Updater"
-                        currentDestination?.hasRoute<KairoRoute.WhatsNew>() == true -> "What's New"
+                        currentDestination?.hasRoute<KairoRoute.Profile>() == true -> "Profile & Followers"
+                        currentDestination?.hasRoute<KairoRoute.Library>() == true -> "My Drafts & Render Queue"
+                        currentDestination?.hasRoute<KairoRoute.ChaosZone>() == true -> "Vibe & Chaos Zone"
+                        currentDestination?.hasRoute<KairoRoute.Settings>() == true -> "Settings, Vault & Updater"
+                        currentDestination?.hasRoute<KairoRoute.WhatsNew>() == true -> "What's New & 1K Planned"
                         else -> null
                     }
                     if (subPageTitle != null) {
@@ -368,7 +428,10 @@ fun KairoAppShell(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
                                         IconButton(
                                             onClick = { navController.popBackStack() },
                                             modifier = Modifier.minimumInteractiveComponentSize(),
@@ -379,13 +442,34 @@ fun KairoAppShell(
                                             text = subPageTitle,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { showCommandPalette = true },
-                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("top_command_palette_button"),
-                                    ) {
-                                        Icon(Icons.Rounded.Search, contentDescription = "Search tools")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { showQuickNavSheet = true },
+                                            modifier = Modifier.minimumInteractiveComponentSize().testTag("top_quick_menu_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.GridView, contentDescription = "All Pages", tint = KairoVibrantBlue)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                navController.navigate(KairoRoute.Home) {
+                                                    popUpTo(KairoRoute.Home) { inclusive = false }
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            modifier = Modifier.minimumInteractiveComponentSize().testTag("top_home_jump_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.Home, contentDescription = "Home", tint = KairoNeonGreen)
+                                        }
+                                        IconButton(
+                                            onClick = { showCommandPalette = true },
+                                            modifier = Modifier.minimumInteractiveComponentSize().testTag("top_command_palette_button"),
+                                        ) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "Search tools")
+                                        }
                                     }
                                 }
                                 HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -405,6 +489,7 @@ fun KairoAppShell(
                                 exportJobs = exportJobs,
                                 whatsNewLatest = mainViewModel.whatsNewCatalog.firstOrNull(),
                                 lastViewedReleaseTag = preferences.lastViewedReleaseTag,
+                                artistTracks = artistMusicTracks,
                                 densityMode = preferences.workspaceDensity,
                                 onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                 onCreateProject = { title, ratio, fps, isAmv, ws ->
@@ -450,6 +535,20 @@ fun KairoAppShell(
                                 onOpenEffects = { navController.navigate(KairoRoute.Effects) { launchSingleTop = true } },
                                 onOpenSettings = { navController.navigate(KairoRoute.Settings()) { launchSingleTop = true } },
                                 onOpenCommandPalette = { showCommandPalette = true },
+                                onOpenCommunity = { navController.navigate(KairoRoute.Community) { launchSingleTop = true } },
+                                onOpenArtistMusic = { navController.navigate(KairoRoute.ArtistMusic) { launchSingleTop = true } },
+                                onOpenViralHub = { navController.navigate(KairoRoute.ViralHub) { launchSingleTop = true } },
+                                onOpenWhatsNew = { navController.navigate(KairoRoute.WhatsNew) { launchSingleTop = true } },
+                                onOpenLegal = { navController.navigate(KairoRoute.Legal) { launchSingleTop = true } },
+                                onOpenTutorials = { showTutorialSheet = true },
+                                onOpenForYou = { navController.navigate(KairoRoute.ShortsFeed) { launchSingleTop = true } },
+                                onOpenChaosZone = { navController.navigate(KairoRoute.ChaosZone) { launchSingleTop = true } },
+                                onOpenQuickMenu = { showQuickNavSheet = true },
+                                onImportRemixCode = { rawCode ->
+                                    mainViewModel.importProjectRemixCode(rawCode) { id ->
+                                        navController.navigate(KairoRoute.Studio(projectId = id))
+                                    }
+                                },
                             )
                         }
 
@@ -514,6 +613,8 @@ fun KairoAppShell(
                                         }
                                     }
                                 },
+                                onOpenChaosZone = { navController.navigate(KairoRoute.ChaosZone) { launchSingleTop = true } },
+                                onOpenForYou = { navController.navigate(KairoRoute.ShortsFeed) { launchSingleTop = true } },
                             )
                         }
 
@@ -542,11 +643,14 @@ fun KairoAppShell(
 
                         composable<KairoRoute.Me> {
                             MeHubScreen(
-                                displayName = authUser?.displayName,
+                                displayName = authUser?.displayName ?: shortsState.myDisplayName,
                                 email = authUser?.email,
                                 projectCount = projects.size,
                                 pluginCount = installedPlugins.size,
                                 updaterState = updaterState,
+                                followersCount = shortsState.myFollowersCount,
+                                followingCount = shortsState.myFollowingCount,
+                                auraScore = shortsState.auraScore,
                                 onOpenProfile = { navController.navigate(KairoRoute.Profile) },
                                 onOpenCommunity = { navController.navigate(KairoRoute.Community) },
                                 onOpenTeams = { navController.navigate(KairoRoute.Teams) },
@@ -554,6 +658,12 @@ fun KairoAppShell(
                                 onOpenNotifications = { navController.navigate(KairoRoute.Notifications) },
                                 onOpenWhatsNew = { navController.navigate(KairoRoute.WhatsNew) },
                                 onOpenSettings = { navController.navigate(KairoRoute.Settings()) },
+                                onOpenArtistMusic = { navController.navigate(KairoRoute.ArtistMusic) },
+                                onOpenViralHub = { navController.navigate(KairoRoute.ViralHub) },
+                                onOpenLegal = { navController.navigate(KairoRoute.Legal) },
+                                onOpenTutorials = { showTutorialSheet = true },
+                                onOpenForYou = { navController.navigate(KairoRoute.ShortsFeed) },
+                                onOpenChaosZone = { navController.navigate(KairoRoute.ChaosZone) },
                             )
                         }
 
@@ -571,9 +681,19 @@ fun KairoAppShell(
                                 StudioScreen(
                                     viewModel = studioVm,
                                     allAssets = allAssets,
+                                    artistTracks = artistMusicTracks,
                                     presets = presets,
                                     exportJobs = exportJobs,
                                     capabilities = capabilities,
+                                    vaultSummary = vaultSummary,
+                                    hasSeenEditorTutorial = preferences.hasSeenEditorTutorial,
+                                    onMarkTutorialSeen = { mainViewModel.markEditorTutorialSeen(true) },
+                                    viralOutroEnabled = preferences.viralOutroEnabled,
+                                    onToggleViralOutro = mainViewModel::setViralOutroEnabled,
+                                    onSavePuterSession = mainViewModel::savePuterSession,
+                                    onClearPuterSession = mainViewModel::clearPuterSession,
+                                    onSaveCustomAiConfig = mainViewModel::saveCustomAiConfig,
+                                    onSwitchAiProviderMode = mainViewModel::setAiProviderMode,
                                     densityMode = preferences.workspaceDensity,
                                     onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                     isExpandedWidth = isExpandedStudio,
@@ -601,9 +721,15 @@ fun KairoAppShell(
                                 AmvStudioScreen(
                                     viewModel = studioVm,
                                     allAssets = allAssets,
+                                    artistTracks = artistMusicTracks,
                                     presets = presets,
                                     exportJobs = exportJobs,
                                     capabilities = capabilities,
+                                    vaultSummary = vaultSummary,
+                                    onSavePuterSession = mainViewModel::savePuterSession,
+                                    onClearPuterSession = mainViewModel::clearPuterSession,
+                                    onSaveCustomAiConfig = mainViewModel::saveCustomAiConfig,
+                                    onSwitchAiProviderMode = mainViewModel::setAiProviderMode,
                                     densityMode = preferences.workspaceDensity,
                                     onSetDensityMode = mainViewModel::setWorkspaceDensity,
                                     onRelinkAsset = mainViewModel::relinkMediaAsset,
@@ -661,6 +787,20 @@ fun KairoAppShell(
                                 cloudVm = cloudVm,
                                 onSignInClick = signInCallback,
                                 onStatusToast = mainViewModel::postBanner,
+                                discordServers = mainViewModel.discordServers,
+                                discordMessages = discordMessages,
+                                creatorDirectory = mainViewModel.creatorDirectory,
+                                onPostDiscordMessage = { serverId, channelId, body, remixCode ->
+                                    mainViewModel.postDiscordMessage(serverId, channelId, body, remixCode)
+                                },
+                                onReactDiscordMessage = mainViewModel::reactToDiscordMessage,
+                                onImportRemixCode = { code ->
+                                    mainViewModel.importProjectRemixCode(code) { id ->
+                                        navController.navigate(KairoRoute.Studio(projectId = id))
+                                    }
+                                },
+                                onOpenTeams = { navController.navigate(KairoRoute.Teams) },
+                                onOpenArtistMusic = { navController.navigate(KairoRoute.ArtistMusic) },
                             )
                         }
 
@@ -718,6 +858,27 @@ fun KairoAppShell(
                                 capabilities = capabilities,
                                 updaterState = updaterState,
                                 auditLogs = auditLogs,
+                                vaultSummary = vaultSummary,
+                                appIntegrity = appIntegrity,
+                                backups = backups,
+                                maskedEnvPreview = mainViewModel::maskedEnvPreview,
+                                onOpenAiProviderConfig = { showSettingsAiTokenSheet = true },
+                                onSaveEnvSecret = mainViewModel::saveEnvSecret,
+                                onImportEnvBlock = mainViewModel::importEnvBlock,
+                                onRemoveEnvSecret = mainViewModel::removeEnvSecret,
+                                onCreateBackup = { mainViewModel.createWorkspaceBackup("manual") },
+                                onRestoreBackup = mainViewModel::restoreWorkspaceBackup,
+                                onRestoreBackupFromText = mainViewModel::restoreWorkspaceBackupFromText,
+                                onShareBackup = { summary ->
+                                    runCatching {
+                                        val shareIntent = mainViewModel.shareBackupIntent(summary.absolutePath)
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share KAIRO Backup"))
+                                    }.onFailure {
+                                        mainViewModel.postBanner(it.localizedMessage ?: "Unable to share backup")
+                                    }
+                                },
+                                onRefreshAppIntegrity = mainViewModel::refreshAppIntegrity,
+                                onOpenLegal = { navController.navigate(KairoRoute.Legal) },
                                 onSetThemeMode = mainViewModel::setThemeMode,
                                 onSetOrientationPolicy = mainViewModel::setOrientationPolicy,
                                 onSetWorkspaceDensity = mainViewModel::setWorkspaceDensity,
@@ -755,16 +916,158 @@ fun KairoAppShell(
                                 onTryFeature = { key ->
                                     when (key) {
                                         "AMV_STUDIO" -> navController.navigate(KairoRoute.AmvStudio)
-                                        else -> mainViewModel.createNewProject("Quick Cut", AspectRatioPreset.RATIO_9_16, 30, false) { id ->
+                                        "PLUGINS" -> navController.navigate(KairoRoute.Plugins)
+                                        "ARTIST_MUSIC" -> navController.navigate(KairoRoute.ArtistMusic)
+                                        "AI_VAULT" -> showSettingsAiTokenSheet = true
+                                        else -> mainViewModel.createNewProject("Quick Cut", AspectRatioPreset.RATIO_9_16, 60, false) { id ->
                                             navController.navigate(KairoRoute.Studio(projectId = id))
                                         }
                                     }
                                 },
                             )
                         }
+
+                        composable<KairoRoute.ArtistMusic> {
+                            KairoArtistMusicScreen(
+                                tracks = artistMusicTracks,
+                                onSubmitTrack = mainViewModel::submitArtistTrack,
+                                onRemoveTrack = mainViewModel::removeArtistTrack,
+                                onUseTrackInProject = { track ->
+                                    mainViewModel.createProjectWithMedia(
+                                        title = track.title,
+                                        uris = listOf(Uri.parse(track.uriString)),
+                                        ratio = AspectRatioPreset.RATIO_9_16,
+                                        fps = 60,
+                                        isAmv = true,
+                                    ) { id ->
+                                        navController.navigate(
+                                            KairoRoute.Studio(
+                                                projectId = id,
+                                                workspace = StudioWorkspace.AUDIO.name,
+                                                amvMode = true,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onOpenLegal = { navController.navigate(KairoRoute.Legal) },
+                                onStatusToast = mainViewModel::postBanner,
+                            )
+                        }
+
+                        composable<KairoRoute.Legal> {
+                            KairoLegalScreen(onStatusToast = mainViewModel::postBanner)
+                        }
+
+                        composable<KairoRoute.ViralHub> {
+                            KairoViralGrowthScreen(
+                                projects = projects,
+                                viralOutroEnabled = preferences.viralOutroEnabled,
+                                onSetViralOutroEnabled = mainViewModel::setViralOutroEnabled,
+                                onExportRemixCode = mainViewModel::exportProjectRemixCode,
+                                onImportRemixCode = mainViewModel::importProjectRemixCode,
+                                onOpenedProject = { id -> navController.navigate(KairoRoute.Studio(projectId = id)) },
+                                onStatusToast = mainViewModel::postBanner,
+                            )
+                        }
+
+                        composable<KairoRoute.ShortsFeed> {
+                            KairoTheme(darkTheme = true) {
+                                KairoShortsFeedScreen(
+                                    shortsState = shortsState,
+                                    allAssets = allAssets,
+                                    exportJobs = exportJobs,
+                                    artistTracks = artistMusicTracks,
+                                    onToggleLike = mainViewModel::toggleShortLike,
+                                    onToggleBookmark = mainViewModel::toggleShortBookmark,
+                                    onSharePost = mainViewModel::shareShortPost,
+                                    onAddComment = mainViewModel::addShortComment,
+                                    onToggleCommentLike = mainViewModel::toggleShortCommentLike,
+                                    onToggleFollow = mainViewModel::toggleFollowCreator,
+                                    onUpdateMyProfile = mainViewModel::updateMyShortsProfile,
+                                    onPublishShort = mainViewModel::publishShortPost,
+                                    onRemixPost = { post ->
+                                        mainViewModel.createNewProject(post.title, AspectRatioPreset.RATIO_9_16, 60, true) { id ->
+                                            navController.navigate(
+                                                KairoRoute.Studio(
+                                                    projectId = id,
+                                                    workspace = StudioWorkspace.EFFECTS.name,
+                                                    amvMode = true,
+                                                    initialViralEffectId = post.effectId,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onOpenChaosZone = { navController.navigate(KairoRoute.ChaosZone) { launchSingleTop = true } },
+                                    onOpenQuickMenu = { showQuickNavSheet = true },
+                                    onOpenArtistMusic = { navController.navigate(KairoRoute.ArtistMusic) { launchSingleTop = true } },
+                                    onStatusToast = mainViewModel::postBanner,
+                                )
+                            }
+                        }
+
+                        composable<KairoRoute.ChaosZone> {
+                            KairoTheme(darkTheme = true) {
+                                KairoChaosScreen(
+                                    shortsState = shortsState,
+                                    onAddAura = mainViewModel::addAuraPoints,
+                                    onLaunchChallengeStudio = { title, ratio, _ ->
+                                        mainViewModel.createNewProject(title, ratio, 60, true) { id ->
+                                            navController.navigate(
+                                                KairoRoute.Studio(
+                                                    projectId = id,
+                                                    workspace = StudioWorkspace.EFFECTS.name,
+                                                    amvMode = true,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onOpenForYouFeed = { navController.navigate(KairoRoute.ShortsFeed) { launchSingleTop = true } },
+                                    onStatusToast = mainViewModel::postBanner,
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    if (showTutorialSheet) {
+        KairoVideoTutorialSheet(
+            onTryWorkflow = { lessonId ->
+                showTutorialSheet = false
+                mainViewModel.createNewProject("Tutorial Cut", AspectRatioPreset.RATIO_9_16, 60, lessonId == "BEAT_CUTS") { id ->
+                    val ws = when (lessonId) {
+                        "KEYFRAMES" -> StudioWorkspace.MOTION
+                        "BEAT_CUTS" -> StudioWorkspace.AUDIO
+                        "REMOVE_BG" -> StudioWorkspace.EFFECTS
+                        else -> StudioWorkspace.EDIT
+                    }
+                    navController.navigate(
+                        KairoRoute.Studio(
+                            projectId = id,
+                            workspace = ws.name,
+                            amvMode = lessonId == "BEAT_CUTS",
+                            openAiDirector = lessonId == "AI_DIRECTOR",
+                        ),
+                    )
+                }
+            },
+            onDismiss = { showTutorialSheet = false },
+        )
+    }
+
+    if (showSettingsAiTokenSheet) {
+        KairoTheme(darkTheme = true) {
+            KairoAiTokenConfigSheet(
+                vaultSummary = vaultSummary,
+                onSelectMode = mainViewModel::setAiProviderMode,
+                onSavePuterSession = mainViewModel::savePuterSession,
+                onClearPuterSession = mainViewModel::clearPuterSession,
+                onSaveCustomAi = mainViewModel::saveCustomAiConfig,
+                onStatusToast = mainViewModel::postBanner,
+                onDismiss = { showSettingsAiTokenSheet = false },
+            )
         }
     }
 
@@ -779,25 +1082,46 @@ fun KairoAppShell(
                 PaletteCommand("new_amv", "Open AMV Beat Workstation", "Kairo Lab", "Alt+A") {
                     navController.navigate(KairoRoute.AmvStudio)
                 },
-                PaletteCommand("effects", "Browse 50 OpenGL ES Shaders", "Effects", "Alt+E") {
+                PaletteCommand("effects", "Browse 1,000+ Viral Effects", "Effects", "Alt+E") {
                     navController.navigate(KairoRoute.Effects)
                 },
                 PaletteCommand("templates", "Open Template Marketplace", "Templates", "Alt+T") {
                     navController.navigate(KairoRoute.Templates)
                 },
-                PaletteCommand("library", "Open Library & Render Queue", "Library", "Alt+L") {
+                PaletteCommand("for_you", "Watch TikTok For You Video Feed", "Social", "Alt+F") {
+                    navController.navigate(KairoRoute.ShortsFeed)
+                },
+                PaletteCommand("chaos_zone", "Open Vibe & Chaos Zone (Soundboard & Aura)", "Fun", "Alt+X") {
+                    navController.navigate(KairoRoute.ChaosZone)
+                },
+                PaletteCommand("library", "Open My Drafts & Render Queue", "Library", "Alt+L") {
                     navController.navigate(KairoRoute.Library)
                 },
-                PaletteCommand("community", "Open Community Showcase", "Me", "Alt+C") {
+                PaletteCommand("artist_music", "Open Artists Music Directory", "Music", "Alt+M") {
+                    navController.navigate(KairoRoute.ArtistMusic)
+                },
+                PaletteCommand("community", "Open Discord Communities & Velvet & Midnight", "Community", "Alt+C") {
                     navController.navigate(KairoRoute.Community)
                 },
-                PaletteCommand("teams", "Open Creator Teams", "Me", "Alt+W") {
+                PaletteCommand("whats_new", "Open What's New & 1,000 Planned Features", "Release", "Alt+W") {
+                    navController.navigate(KairoRoute.WhatsNew)
+                },
+                PaletteCommand("tutorials", "Open In-App Video Tutorials", "Help", "F1") {
+                    showTutorialSheet = true
+                },
+                PaletteCommand("viral_hub", "Open Go Viral & Remix Codes", "Share", "Alt+V") {
+                    navController.navigate(KairoRoute.ViralHub)
+                },
+                PaletteCommand("teams", "Open Creator Teams", "Me", "Alt+G") {
                     navController.navigate(KairoRoute.Teams)
                 },
-                PaletteCommand("plugins", "Open Sandboxed Plugin Hub", "Me", "Alt+P") {
+                PaletteCommand("plugins", "Open Plugin Dev Studio & Sandbox", "Dev", "Alt+P") {
                     navController.navigate(KairoRoute.Plugins)
                 },
-                PaletteCommand("settings", "Open Settings & GitHub APK Updater", "System", "Ctrl+,") {
+                PaletteCommand("legal", "Open Legal, Terms & DMCA", "Legal", "Alt+K") {
+                    navController.navigate(KairoRoute.Legal)
+                },
+                PaletteCommand("settings", "Open Settings, Encrypted Vault & Updater", "System", "Ctrl+,") {
                     navController.navigate(KairoRoute.Settings())
                 },
             )
@@ -805,8 +1129,149 @@ fun KairoAppShell(
         val combinedCommands = remember(isInEditorRoute, studioPaletteCommands, globalCommands) {
             if (isInEditorRoute) studioPaletteCommands + globalCommands else globalCommands
         }
-        KairoTheme(darkTheme = isInEditorRoute || hubDarkMode) {
+        KairoTheme(darkTheme = isInEditorRoute || isHomeRoute || isShortsRoute || hubDarkMode) {
             CommandPaletteDialog(commands = combinedCommands, onDismiss = { showCommandPalette = false })
+        }
+    }
+
+    if (showQuickNavSheet) {
+        KairoQuickNavSheet(
+            followersCount = shortsState.myFollowersCount,
+            auraScore = shortsState.auraScore,
+            onNavigate = { route ->
+                showQuickNavSheet = false
+                navController.navigate(route) { launchSingleTop = true }
+            },
+            onOpenTutorials = {
+                showQuickNavSheet = false
+                showTutorialSheet = true
+            },
+            onOpenDiscord = {
+                showQuickNavSheet = false
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(KAIRO_VELVET_MIDNIGHT_DISCORD_URL)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        },
+                    )
+                }.onFailure { navController.navigate(KairoRoute.Community) }
+            },
+            onDismiss = { showQuickNavSheet = false },
+        )
+    }
+}
+
+private data class QuickNavTileItem(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accent: Color,
+    val onClick: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KairoQuickNavSheet(
+    followersCount: Int,
+    auraScore: Int,
+    onNavigate: (KairoRoute) -> Unit,
+    onOpenTutorials: () -> Unit,
+    onOpenDiscord: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF0E1118),
+        contentColor = KairoPureWhite,
+    ) {
+        val destinations = remember(followersCount, auraScore) {
+            listOf(
+                QuickNavTileItem("Home & New Project", "Obsidian editor & drafts", Icons.Rounded.Home, KairoVibrantBlue) { onNavigate(KairoRoute.Home) },
+                QuickNavTileItem("TikTok For You", "Search videos, like & follow", Icons.Rounded.SmartDisplay, KairoHotPink) { onNavigate(KairoRoute.ShortsFeed) },
+                QuickNavTileItem("Vibe & Chaos Zone", "Aura: $auraScore • Soundboard & game", Icons.Rounded.Casino, KairoNeonGreen) { onNavigate(KairoRoute.ChaosZone) },
+                QuickNavTileItem("1,000+ Viral FX", "CapCut shader library", Icons.Rounded.AutoAwesome, KairoVibrantPurple) { onNavigate(KairoRoute.Effects) },
+                QuickNavTileItem("What's New & 1K Plan", "Changelog + 1,000 planned features", Icons.Rounded.NewReleases, KairoPureWhite) { onNavigate(KairoRoute.WhatsNew) },
+                QuickNavTileItem("Drafts & Render Queue", "All saved cuts & MP4 exports", Icons.Rounded.Folder, KairoVibrantBlue) { onNavigate(KairoRoute.Library) },
+                QuickNavTileItem("AMV Beat Studio", "Beat markers & velocity sync", Icons.Rounded.Bolt, KairoHotPink) { onNavigate(KairoRoute.AmvStudio) },
+                QuickNavTileItem("Templates Market", "Starter cuts & remix packs", Icons.Rounded.Layers, KairoVibrantPurple) { onNavigate(KairoRoute.Templates) },
+                QuickNavTileItem("Artists Music Dir", "Free artist songs + upload", Icons.Rounded.GraphicEq, KairoNeonGreen) { onNavigate(KairoRoute.ArtistMusic) },
+                QuickNavTileItem("Velvet & Midnight", "Join Discord server", Icons.Rounded.Public, KairoVibrantPurple) { onOpenDiscord() },
+                QuickNavTileItem("Communities & Chat", "Servers, collabs & showcase", Icons.Rounded.Groups, KairoVibrantBlue) { onNavigate(KairoRoute.Community) },
+                QuickNavTileItem("Go Viral & Remix", "KAIRO-RMX QR & share codes", Icons.Rounded.Bolt, KairoHotPink) { onNavigate(KairoRoute.ViralHub) },
+                QuickNavTileItem("Profile & Followers", "$followersCount followers • Cloud backup", Icons.Rounded.Person, KairoNeonGreen) { onNavigate(KairoRoute.Profile) },
+                QuickNavTileItem("Video Tutorials", "Guided lessons & quick tips", Icons.Outlined.SmartDisplay, KairoPureWhite) { onOpenTutorials() },
+                QuickNavTileItem("Plugins Dev Studio", "Zero-DCL shader builder", Icons.Rounded.Extension, KairoVibrantPurple) { onNavigate(KairoRoute.Plugins) },
+                QuickNavTileItem("Settings & AI Vault", "Puter, Any-AI, .env & updates", Icons.Rounded.Settings, KairoVibrantBlue) { onNavigate(KairoRoute.Settings()) },
+                QuickNavTileItem("Legal & Free Forever", "Terms, Artist license & DMCA", Icons.Rounded.Gavel, KairoPureWhite) { onNavigate(KairoRoute.Legal) },
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text("Jump Anywhere (1-Tap)", style = MaterialTheme.typography.titleLarge, color = KairoPureWhite, fontWeight = FontWeight.ExtraBold)
+                    Text("Every page in KAIRO organized cleanly", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CA3AF))
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = KairoPureWhite)
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(destinations.chunked(2)) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { item ->
+                            Surface(
+                                onClick = item.onClick,
+                                shape = RoundedCornerShape(14.dp),
+                                color = item.accent.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, item.accent.copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(item.accent.copy(alpha = 0.2f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(item.icon, contentDescription = null, tint = item.accent, modifier = Modifier.size(18.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.labelLarge, color = KairoPureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD1D5DB), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
     }
 }

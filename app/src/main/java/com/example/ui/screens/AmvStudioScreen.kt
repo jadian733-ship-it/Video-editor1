@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -91,9 +92,12 @@ import com.example.core.model.StudioWorkspace
 import com.example.core.model.TrackHeightTier
 import com.example.core.model.TrackType
 import com.example.core.model.WorkspaceDensityMode
+import com.example.data.local.ArtistMusicTrack
 import com.example.data.local.ExportJobEntity
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.UserPresetEntity
+import com.example.security.AiProviderMode
+import com.example.security.VaultEnvSummary
 import com.example.ui.components.KairoCollapsibleCard
 import com.example.ui.components.KairoMetricBadge
 import com.example.ui.components.PaletteCommand
@@ -107,9 +111,15 @@ import kotlinx.serialization.json.Json
 fun AmvStudioScreen(
     viewModel: StudioViewModel,
     allAssets: List<MediaAssetEntity> = emptyList(),
+    artistTracks: List<ArtistMusicTrack> = emptyList(),
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
+    vaultSummary: VaultEnvSummary = VaultEnvSummary(),
+    onSavePuterSession: (token: String, username: String, model: String) -> Unit = { _, _, _ -> },
+    onClearPuterSession: () -> Unit = {},
+    onSaveCustomAiConfig: (baseUrl: String, apiKey: String, model: String) -> Unit = { _, _, _ -> },
+    onSwitchAiProviderMode: (AiProviderMode) -> Unit = {},
     densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     onRelinkAsset: (assetId: String, uri: Uri) -> Unit,
@@ -135,6 +145,7 @@ fun AmvStudioScreen(
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var renameTrackTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var relinkTargetAssetId by remember { mutableStateOf<String?>(null) }
+    var replaceSelectedAudioMode by remember { mutableStateOf(false) }
 
     var customPickerRequest by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var showBeatHighlightSheet by remember { mutableStateOf(false) }
@@ -143,10 +154,18 @@ fun AmvStudioScreen(
     var showCoverMakerSheet by remember { mutableStateOf(false) }
     var showAiDirectorSheet by remember { mutableStateOf(false) }
     var showEffectsLibrarySheet by remember { mutableStateOf(false) }
+    var showAiTokenSheet by remember { mutableStateOf(false) }
+    var showTutorialSheet by remember { mutableStateOf(false) }
 
     BackHandler {
         when {
-            customPickerRequest != null -> customPickerRequest = null
+            showAiTokenSheet -> showAiTokenSheet = false
+            showTutorialSheet -> showTutorialSheet = false
+            customPickerRequest != null -> {
+                customPickerRequest = null
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            }
             showEffectsLibrarySheet -> showEffectsLibrarySheet = false
             showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
@@ -177,36 +196,25 @@ fun AmvStudioScreen(
             }
         }
     }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val targetRelink = relinkTargetAssetId
-            if (targetRelink != null) {
-                onRelinkAsset(targetRelink, uri)
-                relinkTargetAssetId = null
-            } else {
-                viewModel.importMedia(uri, TrackType.AUDIO)
-            }
-        }
-    }
     val replaceVisualLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.replaceSelectedClipMedia(uri)
-    }
-    val replaceAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.replaceSelectedClipMedia(uri)
     }
 
     val launchVisualImport = {
         relinkTargetAssetId = null
+        replaceSelectedAudioMode = false
         customPickerRequest = 0 to false
     }
     val launchAudioImport = {
         relinkTargetAssetId = null
+        replaceSelectedAudioMode = false
         customPickerRequest = 2 to false
     }
     val launchRelinkForAsset: (MediaAssetEntity) -> Unit = { asset ->
         relinkTargetAssetId = asset.id
+        replaceSelectedAudioMode = false
         if (asset.mediaType == TrackType.AUDIO.name) {
-            audioPicker.launch(arrayOf("audio/*"))
+            customPickerRequest = 2 to false
         } else {
             multiVisualPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
@@ -214,7 +222,9 @@ fun AmvStudioScreen(
     val launchReplaceSelectedMedia = {
         val clip = state.primarySelectedClip
         if (clip?.mediaType == TrackType.AUDIO) {
-            replaceAudioLauncher.launch(arrayOf("audio/*"))
+            relinkTargetAssetId = null
+            replaceSelectedAudioMode = true
+            customPickerRequest = 2 to false
         } else {
             replaceVisualLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
@@ -253,6 +263,9 @@ fun AmvStudioScreen(
                 },
                 PaletteCommand("amv_effects_library", "Open 1,000+ Viral Effects Library", "AMV • Effects", "Alt+F") {
                     showEffectsLibrarySheet = true
+                },
+                PaletteCommand("amv_tutorials", "Open Video Tutorials & Guide", "AMV • Help", "F1") {
+                    showTutorialSheet = true
                 },
                 PaletteCommand("amv_export", "Jump to Export & Render Queue", "AMV • Export", "Ctrl+E") {
                     viewModel.selectWorkspace(StudioWorkspace.EXPORT)
@@ -399,6 +412,12 @@ fun AmvStudioScreen(
                         ) {
                             Icon(Icons.Rounded.HealthAndSafety, contentDescription = "Render Doctor", tint = doctorTint)
                         }
+                    }
+                    IconButton(
+                        onClick = { showTutorialSheet = true },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("amv_tutorials_button"),
+                    ) {
+                        Icon(Icons.Rounded.School, contentDescription = "Video tutorials", tint = Color(0xFFFBBF24))
                     }
                     IconButton(
                         onClick = onOpenCommandPalette,
@@ -971,20 +990,46 @@ fun AmvStudioScreen(
         val mergedAssets = remember(allAssets, assets) {
             (assets + allAssets).distinctBy { it.uriString }
         }
+        val singleSelectMode = relinkTargetAssetId != null || replaceSelectedAudioMode
         KairoCustomMediaPickerSheet(
-            title = if (asOverlay) "Add AMV Overlay" else "Add AMV Clips & Audio",
-            initialTab = initialTab,
-            allowMultiple = true,
-            libraryAssets = mergedAssets,
-            onConfirmSelection = { result ->
-                viewModel.insertFromCustomPicker(
-                    uris = result.uris,
-                    existingAssets = result.existingAssets,
-                    sfxPresets = result.sfxPresets,
-                    asOverlay = asOverlay,
-                )
+            title = when {
+                relinkTargetAssetId != null -> "Relink AMV Audio"
+                replaceSelectedAudioMode -> "Replace AMV Audio"
+                asOverlay -> "Add AMV Overlay"
+                else -> "Add AMV Clips & Audio"
             },
-            onDismiss = { customPickerRequest = null },
+            initialTab = initialTab,
+            allowMultiple = !singleSelectMode,
+            libraryAssets = mergedAssets,
+            artistTracks = artistTracks,
+            onConfirmSelection = { result ->
+                val relinkId = relinkTargetAssetId
+                val pickedUri = result.uris.firstOrNull()
+                    ?: result.existingAssets.firstOrNull()?.let { Uri.parse(it.uriString) }
+                when {
+                    relinkId != null && pickedUri != null -> {
+                        onRelinkAsset(relinkId, pickedUri)
+                    }
+                    replaceSelectedAudioMode && pickedUri != null -> {
+                        viewModel.replaceSelectedClipMedia(pickedUri)
+                    }
+                    else -> {
+                        viewModel.insertFromCustomPicker(
+                            uris = result.uris,
+                            existingAssets = result.existingAssets,
+                            sfxPresets = result.sfxPresets,
+                            asOverlay = asOverlay,
+                        )
+                    }
+                }
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            },
+            onDismiss = {
+                customPickerRequest = null
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            },
         )
     }
 
@@ -1047,12 +1092,44 @@ fun AmvStudioScreen(
         KairoAiDirectorSheet(
             document = state.document,
             aiState = aiDirectorState,
+            vaultSummary = vaultSummary,
+            onOpenAiProviderConfig = { showAiTokenSheet = true },
             onAskAiDirector = viewModel::askAiDirector,
             onApplyAiPlan = viewModel::applyAiDirectorPlan,
             onApplyViralStyle = viewModel::applyOneTapViralStyle,
             onImportClipsClick = launchVisualImport,
             onClearAiState = viewModel::clearAiDirectorState,
             onDismiss = { showAiDirectorSheet = false },
+        )
+    }
+
+    if (showAiTokenSheet) {
+        KairoAiTokenConfigSheet(
+            vaultSummary = vaultSummary,
+            onSelectMode = onSwitchAiProviderMode,
+            onSavePuterSession = onSavePuterSession,
+            onClearPuterSession = onClearPuterSession,
+            onSaveCustomAi = onSaveCustomAiConfig,
+            onStatusToast = onStatusToast,
+            onDismiss = { showAiTokenSheet = false },
+        )
+    }
+
+    if (showTutorialSheet) {
+        KairoVideoTutorialSheet(
+            onTryWorkflow = { lessonId ->
+                showTutorialSheet = false
+                when (lessonId) {
+                    "BEAT_CUTS" -> showBeatHighlightSheet = true
+                    "AI_DIRECTOR" -> showAiDirectorSheet = true
+                    "REMIX_EXPORT" -> {
+                        viewModel.selectWorkspace(StudioWorkspace.EXPORT)
+                        showInspectorSheet = true
+                    }
+                    else -> Unit
+                }
+            },
+            onDismiss = { showTutorialSheet = false },
         )
     }
 

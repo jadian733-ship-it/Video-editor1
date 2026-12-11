@@ -11,7 +11,10 @@ import coil.memory.MemoryCache
 import com.example.ai.KairoAiDirector
 import com.example.auth.KairoAuthManager
 import com.example.core.diagnostics.DeviceDiagnosticsEngine
+import com.example.data.local.KairoArtistMusicRepository
 import com.example.data.local.KairoDatabase
+import com.example.data.local.KairoDiscordRepository
+import com.example.data.local.KairoShortsRepository
 import com.example.data.local.LocalProjectRepository
 import com.example.data.prefs.KairoPreferencesRepository
 import com.example.data.remote.CloudEcosystemRepository
@@ -20,9 +23,12 @@ import com.example.media.KairoExportManager
 import com.example.media.MediaAssetAnalyzer
 import com.example.media.VoiceoverRecorder
 import com.example.plugins.PluginSandboxEngine
+import com.example.security.KairoEncryptedVault
 import com.example.updates.GitHubReleasesUpdater
+import com.example.updates.KairoWorkspaceBackupManager
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -30,6 +36,7 @@ import java.io.File
 
 class KairoAppContainer(application: Application) {
     val appContext: Context = application.applicationContext
+    val encryptedVault: KairoEncryptedVault by lazy { KairoEncryptedVault(application) }
     val database: KairoDatabase by lazy { KairoDatabase.build(application) }
     val preferencesRepository: KairoPreferencesRepository by lazy { KairoPreferencesRepository(application) }
     val localProjectRepository: LocalProjectRepository by lazy { LocalProjectRepository(database) }
@@ -42,29 +49,58 @@ class KairoAppContainer(application: Application) {
     val voiceoverRecorder: VoiceoverRecorder by lazy { VoiceoverRecorder(application) }
     val pluginSandboxEngine: PluginSandboxEngine by lazy { PluginSandboxEngine(database.pluginDao(), database.auditLogDao()) }
     val releasesUpdater: GitHubReleasesUpdater by lazy { GitHubReleasesUpdater(application) }
-    val aiDirector: KairoAiDirector by lazy { KairoAiDirector() }
+    val workspaceBackupManager: KairoWorkspaceBackupManager by lazy { KairoWorkspaceBackupManager(application, database) }
+    val artistMusicRepository: KairoArtistMusicRepository by lazy { KairoArtistMusicRepository(application, mediaAnalyzer) }
+    val discordRepository: KairoDiscordRepository by lazy {
+        KairoDiscordRepository(application, { firestoreDb }, { firebaseAuthOrNull })
+    }
+    val shortsRepository: KairoShortsRepository by lazy {
+        KairoShortsRepository(application, { firestoreDb }, { firebaseAuthOrNull })
+    }
+    val aiDirector: KairoAiDirector by lazy { KairoAiDirector(encryptedVault) }
 
-    private fun isFirebaseReady(): Boolean = runCatching {
-        FirebaseApp.getApps(appContext).isNotEmpty() || FirebaseApp.initializeApp(appContext) != null
+    fun ensureFirebaseInitialized(): Boolean = runCatching {
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) return@runCatching true
+        val defaultApp = FirebaseApp.initializeApp(appContext)
+        if (defaultApp != null) return@runCatching true
+
+        val apiKey = encryptedVault.getSecret(KairoEncryptedVault.KEY_FIREBASE_API_KEY)
+        val appId = encryptedVault.getSecret(KairoEncryptedVault.KEY_FIREBASE_APP_ID)
+        val projectId = encryptedVault.getSecret(KairoEncryptedVault.KEY_FIREBASE_PROJECT_ID)
+        if (!apiKey.isNullOrBlank() && !appId.isNullOrBlank() && !projectId.isNullOrBlank()) {
+            val opts = FirebaseOptions.Builder()
+                .setApiKey(apiKey)
+                .setApplicationId(appId)
+                .setProjectId(projectId)
+                .build()
+            FirebaseApp.initializeApp(appContext, opts) != null
+        } else {
+            false
+        }
     }.getOrDefault(false)
 
-    private val firebaseAuthOrNull: FirebaseAuth? by lazy {
-        runCatching { if (isFirebaseReady()) Firebase.auth else null }.getOrNull()
-    }
+    private val firebaseAuthOrNull: FirebaseAuth?
+        get() = runCatching { if (ensureFirebaseInitialized()) Firebase.auth else null }.getOrNull()
 
-    val firestoreDb: FirebaseFirestore? by lazy {
-        runCatching {
-            if (!isFirebaseReady()) return@runCatching null
+    val firestoreDb: FirebaseFirestore?
+        get() = runCatching {
+            if (!ensureFirebaseInitialized()) return@runCatching null
+            val runtimeDb = encryptedVault.getSecret(KairoEncryptedVault.KEY_FIREBASE_DATABASE_ID)?.takeIf { it.isNotBlank() }
             val resId = appContext.resources.getIdentifier(
                 "firestore_database_id",
                 "string",
                 appContext.packageName,
             )
-            val dbId = if (resId != 0) appContext.getString(resId).takeIf { it.isNotBlank() } else null
+            val dbId = runtimeDb ?: if (resId != 0) appContext.getString(resId).takeIf { it.isNotBlank() } else null
             if (dbId != null) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
         }.getOrNull()
+
+    val authManager: KairoAuthManager by lazy {
+        KairoAuthManager(
+            authProvider = { firebaseAuthOrNull },
+            encryptedVault = encryptedVault,
+        )
     }
-    val authManager: KairoAuthManager by lazy { KairoAuthManager(firebaseAuthOrNull) }
     val cloudRepository: CloudEcosystemRepository by lazy {
         CloudEcosystemRepository(firestoreDb, firebaseAuthOrNull)
     }

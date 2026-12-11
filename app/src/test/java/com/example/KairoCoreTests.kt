@@ -26,11 +26,16 @@ import com.example.core.timeline.TimelineEngine
 import com.example.data.local.AuditLogDao
 import com.example.data.local.AuditLogEntity
 import com.example.data.local.InstalledPluginEntity
+import com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL
 import com.example.data.local.PluginDao
 import com.example.media.AudioAnalysisHelper
+import com.example.media.MediaAssetAnalyzer
 import com.example.media.SfxPreset
 import com.example.media.SfxSynthesizer
 import com.example.plugins.PluginSandboxEngine
+import com.example.security.KairoEncryptedVault
+import com.example.security.KairoSecurityScanner
+import com.example.security.ThreatSeverity
 import com.example.updates.GitHubReleasesUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -542,12 +547,142 @@ class KairoCoreTests {
 
     @Test
     fun `offline auth and cloud repositories never crash when firebase is unconfigured`() = runBlocking {
-        val offlineAuth = KairoAuthManager(auth = null)
+        val offlineAuth = KairoAuthManager(authProvider = { null })
         assertEquals(null, offlineAuth.currentUser())
         assertEquals(null, offlineAuth.observeUser().first())
 
         val offlineCloud = CloudEcosystemRepository(db = null, auth = null)
         val res = offlineCloud.ensureProfileInitialized("Kairo User", null)
         assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun `anti-virus scanner blocks executables and non-https endpoints while passing clean payloads`() {
+        val dexPayload = byteArrayOf('d'.code.toByte(), 'e'.code.toByte(), 'x'.code.toByte(), '\n'.code.toByte(), 0x30, 0x33)
+        val dexScan = KairoSecurityScanner.scanHeaderBytes(dexPayload, "clip.mp4", "video/mp4")
+        assertFalse(dexScan.safe)
+        assertEquals(ThreatSeverity.BLOCKED, dexScan.severity)
+
+        val jpgHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        val jpgScan = KairoSecurityScanner.scanHeaderBytes(jpgHeader, "frame.jpg", "image/jpeg")
+        assertTrue(jpgScan.safe)
+        assertEquals(ThreatSeverity.CLEAN, jpgScan.severity)
+
+        assertFalse(KairoSecurityScanner.scanPluginManifestText("DexClassLoader(\"bad.dex\")").safe)
+        assertFalse(KairoSecurityScanner.scanExternalUrl("http://evil.example.com/v1").safe)
+        assertTrue(KairoSecurityScanner.scanExternalUrl("https://api.openai.com/v1/chat/completions").safe)
+    }
+
+    @Test
+    fun `encrypted vault parses runtime env blocks and masks secrets`() {
+        val parsed = KairoEncryptedVault.parseEnvLines(
+            """
+            # comment line
+            export GOOGLE_WEB_CLIENT_ID="123456-abcdef.apps.googleusercontent.com"
+            PUTER_AUTH_TOKEN='pk_live_9876543210'
+            """.trimIndent(),
+        )
+        assertEquals("123456-abcdef.apps.googleusercontent.com", parsed[KairoEncryptedVault.KEY_GOOGLE_WEB_CLIENT_ID])
+        assertEquals("pk_live_9876543210", parsed[KairoEncryptedVault.KEY_PUTER_TOKEN])
+
+        assertEquals("Not set", KairoEncryptedVault.maskSecret(""))
+        val masked = KairoEncryptedVault.maskSecret("sk_test_1234567890")
+        assertTrue(masked.startsWith("sk_t") && masked.endsWith("7890") && masked.contains("••••"))
+    }
+
+    @Test
+    fun `auto beat markers detector never fails even on flat audio and aligns rhythmic peaks`() {
+        val flatBeats = MediaAssetAnalyzer.detectBeatsFromWaveform(
+            scaledWaveform = List(48) { 0.1f },
+            durationMs = 8_000L,
+            sensitivity = 0.6f,
+            targetBpmHint = 128f,
+        )
+        assertTrue("Expected non-empty beat markers on flat fallback", flatBeats.size >= 4)
+
+        val rhythmic = List(64) { idx -> if (idx % 8 == 0) 0.98f else 0.15f }
+        val rhythmicBeats = MediaAssetAnalyzer.detectBeatsFromWaveform(
+            scaledWaveform = rhythmic,
+            durationMs = 8_000L,
+            sensitivity = 0.7f,
+            targetBpmHint = 120f,
+        )
+        assertTrue("Expected rhythmic beat markers", rhythmicBeats.size >= 4)
+        assertTrue(rhythmicBeats.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun `whats new catalog includes device optimizations and velvet midnight discord url matches`() {
+        assertEquals("https://discord.gg/EHTRbjJuYh", KAIRO_VELVET_MIDNIGHT_DISCORD_URL)
+
+        val catalog = GitHubReleasesUpdater.defaultWhatsNewCatalog()
+        assertTrue(catalog.isNotEmpty())
+        val latest = catalog.first()
+        assertTrue(latest.newFeatures.isNotEmpty())
+        assertTrue(latest.fixes.isNotEmpty())
+        assertTrue(latest.deviceOptimizations.isNotEmpty())
+        assertTrue(latest.knownBugs.isNotEmpty())
+        assertTrue(latest.futureUpdates.isNotEmpty())
+    }
+
+    @Test
+    fun `planned features catalog provides 1000 unique features across all 10 categories and searches cleanly`() {
+        val all = com.example.updates.KairoPlannedFeaturesCatalog.allFeatures
+        assertTrue("Expected at least 1000 planned features, got ${all.size}", all.size >= 1000)
+        assertEquals(1000, all.size)
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        assertEquals(all.size, all.map { it.title.lowercase() }.toSet().size)
+
+        com.example.updates.PlannedFeatureCategory.entries.forEach { category ->
+            val count = all.count { it.category == category }
+            assertEquals("Expected 100 features in ${category.label}", 100, count)
+        }
+
+        val hits = com.example.updates.KairoPlannedFeaturesCatalog.search("AI", null)
+        assertTrue(hits.isNotEmpty())
+        val catHits = com.example.updates.KairoPlannedFeaturesCatalog.search(
+            "",
+            com.example.updates.PlannedFeatureCategory.FEED_SOCIAL,
+        )
+        assertEquals(100, catHits.size)
+    }
+
+    @Test
+    fun `shorts repository search filters by text, hashtag, creator, and following feed`() {
+        val posts = listOf(
+            com.example.data.local.ShortVideoPost(
+                id = "s1",
+                title = "R34 Phonk Drift",
+                caption = "Midnight run #phonk #car",
+                creatorHandle = "@r34_velocity",
+                creatorName = "KuroVelocity",
+                soundTitle = "Midnight Drift Phonk",
+                tags = listOf("phonk", "car", "velocity"),
+            ),
+            com.example.data.local.ShortVideoPost(
+                id = "s2",
+                title = "Sakuga Boss Fight",
+                caption = "140 BPM impact frames #amv #anime",
+                creatorHandle = "@sakuga_kun14",
+                creatorName = "Ren (14)",
+                soundTitle = "Cyber Slash",
+                tags = listOf("amv", "anime"),
+            ),
+        )
+
+        val allSearch = com.example.data.local.KairoShortsRepository.searchPosts(posts, "")
+        assertEquals(2, allSearch.size)
+
+        val tagSearch = com.example.data.local.KairoShortsRepository.searchPosts(posts, "#phonk")
+        assertEquals(1, tagSearch.size)
+        assertEquals("s1", tagSearch.first().id)
+
+        val followingOnly = com.example.data.local.KairoShortsRepository.searchPosts(
+            posts = posts,
+            query = "",
+            onlyFollowing = setOf("@sakuga_kun14"),
+        )
+        assertEquals(1, followingOnly.size)
+        assertEquals("@sakuga_kun14", followingOnly.first().creatorHandle)
     }
 }

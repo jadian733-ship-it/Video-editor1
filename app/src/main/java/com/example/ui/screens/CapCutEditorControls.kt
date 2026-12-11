@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Check
@@ -152,6 +153,7 @@ fun CapCutTopEditorBar(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onDoctorClick: () -> Unit,
+    onTutorialsClick: () -> Unit = {},
     onResolutionPillClick: () -> Unit,
     onExportButtonClick: () -> Unit,
 ) {
@@ -306,6 +308,12 @@ fun CapCutTopEditorBar(
                         text = { Text("Render Doctor (${doctorReport.scorePercent}%)") },
                         onClick = { moreMenuOpen = false; onDoctorClick() },
                         modifier = Modifier.testTag("studio_diagnostics_button"),
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.School, contentDescription = null, tint = kairoColors.kairoCyan) },
+                        text = { Text("Video Tutorials & Guide") },
+                        onClick = { moreMenuOpen = false; onTutorialsClick() },
+                        modifier = Modifier.testTag("studio_video_tutorials_menu_item"),
                     )
                 }
             }
@@ -611,6 +619,8 @@ fun CapCutExportBottomSheet(
     exportJobs: List<ExportJobEntity>,
     renderDoctorReport: RenderDoctorReport?,
     aiUhdEnabled: Boolean,
+    viralOutroEnabled: Boolean = false,
+    onToggleViralOutro: (Boolean) -> Unit = {},
     onToggleAiUhd: (Boolean) -> Unit,
     onUpdateSettings: (ExportSettings) -> Unit,
     onStartExport: () -> Unit,
@@ -849,7 +859,7 @@ fun CapCutExportBottomSheet(
                 },
             )
 
-            // Row 5: Watermark
+            // Row 5: Watermark & Viral End-Card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -864,6 +874,32 @@ fun CapCutExportBottomSheet(
                     text = if (watermarkEnabled) "Kairo Badge >" else "None >",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (watermarkEnabled) kairoColors.kairoCyan else Color(0xFF7D808A),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("'Edited with KAIRO' Viral Card", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Text(
+                        "Optional organic end-slate to help your remix code spread",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = Color(0xFF8E929B),
+                    )
+                }
+                Switch(
+                    checked = viralOutroEnabled,
+                    onCheckedChange = onToggleViralOutro,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = kairoColors.kairoCyan,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = Color(0xFF34363F),
+                    ),
+                    modifier = Modifier.testTag("export_viral_outro_switch"),
                 )
             }
 

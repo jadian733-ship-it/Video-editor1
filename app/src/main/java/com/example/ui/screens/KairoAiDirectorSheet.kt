@@ -70,11 +70,18 @@ import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
 import com.example.ui.theme.LocalKairoColors
 
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
+import com.example.security.AiProviderMode
+import com.example.security.VaultEnvSummary
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KairoAiDirectorSheet(
     document: TimelineProjectDocument,
     aiState: AiDirectorUiState,
+    vaultSummary: VaultEnvSummary = VaultEnvSummary(),
+    onOpenAiProviderConfig: () -> Unit = {},
     onAskAiDirector: (String) -> Unit,
     onApplyAiPlan: (AiDirectorPlan) -> Unit,
     onApplyViralStyle: (String) -> Unit,
@@ -170,6 +177,40 @@ fun KairoAiDirectorSheet(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item {
+                    Surface(
+                        onClick = onOpenAiProviderConfig,
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF101824),
+                        border = BorderStroke(1.dp, kairoColors.kairoCyan.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().testTag("ai_director_provider_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = kairoColors.kairoCyan, modifier = Modifier.size(16.dp))
+                                Column {
+                                    val activeText = when (vaultSummary.aiProviderMode) {
+                                        AiProviderMode.KAIRO_CLOUD -> "Engine: Kairo Cloud AI (Built-In)"
+                                        AiProviderMode.PUTER_JS -> "Engine: Puter.js (${vaultSummary.puterModel})"
+                                        AiProviderMode.CUSTOM_TOKEN -> "Engine: Custom Token (${vaultSummary.aiModel})"
+                                    }
+                                    Text(activeText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text("Tap to Sign in with Puter or use ANY encrypted AI token", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CA3AF))
+                                }
+                            }
+                            Icon(Icons.Rounded.Settings, contentDescription = "Configure AI Token", tint = kairoColors.kairoCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
                 if (visualCount == 0) {
                     item {
                         Surface(

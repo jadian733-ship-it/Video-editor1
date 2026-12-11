@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -100,9 +101,12 @@ import com.example.core.model.StudioWorkspace
 import com.example.core.model.TrackHeightTier
 import com.example.core.model.TrackType
 import com.example.core.model.WorkspaceDensityMode
+import com.example.data.local.ArtistMusicTrack
 import com.example.data.local.ExportJobEntity
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.UserPresetEntity
+import com.example.security.AiProviderMode
+import com.example.security.VaultEnvSummary
 import com.example.ui.components.KairoMetricBadge
 import com.example.ui.components.PaletteCommand
 import com.example.ui.theme.LocalKairoColors
@@ -115,9 +119,19 @@ import kotlinx.serialization.json.Json
 fun StudioScreen(
     viewModel: StudioViewModel,
     allAssets: List<MediaAssetEntity> = emptyList(),
+    artistTracks: List<ArtistMusicTrack> = emptyList(),
     presets: List<UserPresetEntity>,
     exportJobs: List<ExportJobEntity>,
     capabilities: DeviceCapabilitiesSnapshot,
+    vaultSummary: VaultEnvSummary = VaultEnvSummary(),
+    hasSeenEditorTutorial: Boolean = true,
+    onMarkTutorialSeen: () -> Unit = {},
+    viralOutroEnabled: Boolean = false,
+    onToggleViralOutro: (Boolean) -> Unit = {},
+    onSavePuterSession: (token: String, username: String, model: String) -> Unit = { _, _, _ -> },
+    onClearPuterSession: () -> Unit = {},
+    onSaveCustomAiConfig: (baseUrl: String, apiKey: String, model: String) -> Unit = { _, _, _ -> },
+    onSwitchAiProviderMode: (AiProviderMode) -> Unit = {},
     densityMode: WorkspaceDensityMode = WorkspaceDensityMode.STANDARD,
     onSetDensityMode: (WorkspaceDensityMode) -> Unit = {},
     isExpandedWidth: Boolean,
@@ -147,6 +161,7 @@ fun StudioScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameTrackTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var relinkTargetAssetId by remember { mutableStateOf<String?>(null) }
+    var replaceSelectedAudioMode by remember { mutableStateOf(false) }
 
     var activeToolCategory by remember { mutableStateOf(CapCutToolCategory.ROOT) }
     var showExportSheet by remember { mutableStateOf(false) }
@@ -166,6 +181,8 @@ fun StudioScreen(
     var showTeleprompterSheet by remember { mutableStateOf(false) }
     var showAiDirectorSheet by remember(initialOpenAiDirector) { mutableStateOf(initialOpenAiDirector) }
     var showEffectsLibrarySheet by remember { mutableStateOf(false) }
+    var showAiTokenSheet by remember { mutableStateOf(false) }
+    var showTutorialSheet by remember { mutableStateOf(false) }
     var appliedInitialViralFx by remember(initialViralEffectId) { mutableStateOf(false) }
 
     LaunchedEffect(initialViralEffectId, state.isLoading) {
@@ -180,7 +197,13 @@ fun StudioScreen(
 
     BackHandler {
         when {
-            customPickerRequest != null -> customPickerRequest = null
+            showAiTokenSheet -> showAiTokenSheet = false
+            showTutorialSheet -> showTutorialSheet = false
+            customPickerRequest != null -> {
+                customPickerRequest = null
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            }
             showEffectsLibrarySheet -> showEffectsLibrarySheet = false
             showAiDirectorSheet -> showAiDirectorSheet = false
             showBeatHighlightSheet -> showBeatHighlightSheet = false
@@ -205,20 +228,6 @@ fun StudioScreen(
         viewModel.clearStatusNotice()
     }
 
-    val multiVisualPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8),
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            val targetRelink = relinkTargetAssetId
-            if (targetRelink != null) {
-                onRelinkAsset(targetRelink, uris.first())
-                relinkTargetAssetId = null
-            } else {
-                viewModel.importMultipleMedia(uris)
-            }
-        }
-    }
-
     val singleVisualRelinkLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -235,38 +244,21 @@ fun StudioScreen(
         if (uri != null) viewModel.replaceSelectedClipMedia(uri)
     }
 
-    val replaceAudioLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) viewModel.replaceSelectedClipMedia(uri)
-    }
-
-    val audioPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val targetRelink = relinkTargetAssetId
-            if (targetRelink != null) {
-                onRelinkAsset(targetRelink, uri)
-                relinkTargetAssetId = null
-            } else {
-                viewModel.importMedia(uri, targetTrackType = TrackType.AUDIO)
-            }
-        }
-    }
-
     val launchVisualImport = {
         relinkTargetAssetId = null
+        replaceSelectedAudioMode = false
         customPickerRequest = 0 to false
     }
     val launchAudioImport = {
         relinkTargetAssetId = null
+        replaceSelectedAudioMode = false
         customPickerRequest = 2 to false
     }
     val launchRelinkForAsset: (MediaAssetEntity) -> Unit = { asset ->
         relinkTargetAssetId = asset.id
+        replaceSelectedAudioMode = false
         if (asset.mediaType == TrackType.AUDIO.name) {
-            audioPickerLauncher.launch(arrayOf("audio/*"))
+            customPickerRequest = 2 to false
         } else {
             singleVisualRelinkLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
@@ -274,7 +266,9 @@ fun StudioScreen(
     val launchReplaceSelectedMedia = {
         val clip = state.primarySelectedClip
         if (clip?.mediaType == TrackType.AUDIO) {
-            replaceAudioLauncher.launch(arrayOf("audio/*"))
+            relinkTargetAssetId = null
+            replaceSelectedAudioMode = true
+            customPickerRequest = 2 to false
         } else {
             replaceVisualLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
@@ -384,6 +378,9 @@ fun StudioScreen(
                 PaletteCommand("studio_effects_library", "Open CapCut Effects Library (${KairoViralEffectsCatalog.totalCount} FX)", "Studio • Effects", "Alt+F") {
                     showEffectsLibrarySheet = true
                 },
+                PaletteCommand("studio_tutorials", "Open Video Tutorials & Guide", "Studio • Help", "F1") {
+                    showTutorialSheet = true
+                },
                 PaletteCommand("studio_export", "Open Export Sheet", "Studio • Export", "Ctrl+E") {
                     showExportSheet = true
                 },
@@ -410,9 +407,10 @@ fun StudioScreen(
     val frameMs = (1000L / state.document.targetFps.coerceIn(24, 60)).coerceAtLeast(16L)
     val doctorReport = state.renderDoctorReport ?: RenderDoctorReport(scorePercent = 100, statusLabel = "Ready", estimatedSizeMb = 0L, issues = emptyList())
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
             .background(kairoColors.editorBg)
             .windowInsetsPadding(WindowInsets.statusBars)
             .focusable()
@@ -462,6 +460,7 @@ fun StudioScreen(
             onSearchClick = onOpenCommandPalette,
             onHistoryClick = { showRestoreDialog = true },
             onDoctorClick = { showDiagnosticsDialog = true },
+            onTutorialsClick = { showTutorialSheet = true },
             onResolutionPillClick = { showExportSheet = true },
             onExportButtonClick = { showExportSheet = true },
         )
@@ -968,6 +967,16 @@ fun StudioScreen(
                 }
             }
         }
+        }
+        if (!hasSeenEditorTutorial) {
+            KairoFirstRunWalkthroughOverlay(
+                onDismiss = onMarkTutorialSeen,
+                onOpenVideoTutorials = {
+                    onMarkTutorialSeen()
+                    showTutorialSheet = true
+                },
+            )
+        }
     }
 
     if (showExportSheet) {
@@ -978,6 +987,8 @@ fun StudioScreen(
             renderDoctorReport = state.renderDoctorReport,
             aiUhdEnabled = aiUhdEnabled,
             onToggleAiUhd = { aiUhdEnabled = it },
+            viralOutroEnabled = viralOutroEnabled,
+            onToggleViralOutro = onToggleViralOutro,
             onUpdateSettings = viewModel::updateExportSettings,
             onStartExport = viewModel::startExport,
             onCancelExport = onCancelExport,
@@ -1175,6 +1186,18 @@ fun StudioScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Doctor ${doctorReport.scorePercent}%", color = Color.White)
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showKairoOrbSheet = false
+                            showTutorialSheet = true
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("orb_open_tutorials_button"),
+                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                    ) {
+                        Icon(Icons.Rounded.School, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tutorials", color = Color.White)
+                    }
                     Button(
                         onClick = {
                             showKairoOrbSheet = false
@@ -1185,7 +1208,7 @@ fun StudioScreen(
                     ) {
                         Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Full Inspector", fontWeight = FontWeight.Bold)
+                        Text("Inspector", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1482,20 +1505,46 @@ fun StudioScreen(
         val mergedAssets = remember(allAssets, assets) {
             (assets + allAssets).distinctBy { it.uriString }
         }
+        val singleSelectMode = relinkTargetAssetId != null || replaceSelectedAudioMode
         KairoCustomMediaPickerSheet(
-            title = if (asOverlay) "Add Overlay Media" else "Add Clips & Audio",
-            initialTab = initialTab,
-            allowMultiple = true,
-            libraryAssets = mergedAssets,
-            onConfirmSelection = { result ->
-                viewModel.insertFromCustomPicker(
-                    uris = result.uris,
-                    existingAssets = result.existingAssets,
-                    sfxPresets = result.sfxPresets,
-                    asOverlay = asOverlay,
-                )
+            title = when {
+                relinkTargetAssetId != null -> "Relink Audio Clip"
+                replaceSelectedAudioMode -> "Replace Audio Track"
+                asOverlay -> "Add Overlay Media"
+                else -> "Add Clips & Audio"
             },
-            onDismiss = { customPickerRequest = null },
+            initialTab = initialTab,
+            allowMultiple = !singleSelectMode,
+            libraryAssets = mergedAssets,
+            artistTracks = artistTracks,
+            onConfirmSelection = { result ->
+                val relinkId = relinkTargetAssetId
+                val pickedUri = result.uris.firstOrNull()
+                    ?: result.existingAssets.firstOrNull()?.let { Uri.parse(it.uriString) }
+                when {
+                    relinkId != null && pickedUri != null -> {
+                        onRelinkAsset(relinkId, pickedUri)
+                    }
+                    replaceSelectedAudioMode && pickedUri != null -> {
+                        viewModel.replaceSelectedClipMedia(pickedUri)
+                    }
+                    else -> {
+                        viewModel.insertFromCustomPicker(
+                            uris = result.uris,
+                            existingAssets = result.existingAssets,
+                            sfxPresets = result.sfxPresets,
+                            asOverlay = asOverlay,
+                        )
+                    }
+                }
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            },
+            onDismiss = {
+                customPickerRequest = null
+                relinkTargetAssetId = null
+                replaceSelectedAudioMode = false
+            },
         )
     }
 
@@ -1548,6 +1597,7 @@ fun StudioScreen(
             clip = visualClip,
             onApplyRetouch = viewModel::applyRetouchAndEnhance,
             onToggleChromaKey = viewModel::toggleChromaKeyCutout,
+            onToggleAutoCutout = viewModel::toggleAutoRemoveBackground,
             onOpenMaskEditor = { openWorkspaceInspector(StudioWorkspace.COMPOSITION) },
             onDismiss = { showRetouchSheet = false },
         )
@@ -1589,12 +1639,43 @@ fun StudioScreen(
         KairoAiDirectorSheet(
             document = state.document,
             aiState = aiDirectorState,
+            vaultSummary = vaultSummary,
+            onOpenAiProviderConfig = { showAiTokenSheet = true },
             onAskAiDirector = viewModel::askAiDirector,
             onApplyAiPlan = viewModel::applyAiDirectorPlan,
             onApplyViralStyle = viewModel::applyOneTapViralStyle,
             onImportClipsClick = launchVisualImport,
             onClearAiState = viewModel::clearAiDirectorState,
             onDismiss = { showAiDirectorSheet = false },
+        )
+    }
+
+    if (showAiTokenSheet) {
+        KairoAiTokenConfigSheet(
+            vaultSummary = vaultSummary,
+            onSelectMode = onSwitchAiProviderMode,
+            onSavePuterSession = onSavePuterSession,
+            onClearPuterSession = onClearPuterSession,
+            onSaveCustomAi = onSaveCustomAiConfig,
+            onStatusToast = onStatusToast,
+            onDismiss = { showAiTokenSheet = false },
+        )
+    }
+
+    if (showTutorialSheet) {
+        KairoVideoTutorialSheet(
+            onTryWorkflow = { lessonId ->
+                showTutorialSheet = false
+                when (lessonId) {
+                    "KEYFRAMES" -> openWorkspaceInspector(StudioWorkspace.MOTION)
+                    "BEAT_CUTS" -> showBeatHighlightSheet = true
+                    "REMOVE_BG" -> showRetouchSheet = true
+                    "AI_DIRECTOR" -> showAiDirectorSheet = true
+                    "REMIX_EXPORT" -> showExportSheet = true
+                    else -> Unit
+                }
+            },
+            onDismiss = { showTutorialSheet = false },
         )
     }
 

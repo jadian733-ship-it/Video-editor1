@@ -6,6 +6,7 @@ import com.example.data.local.AuditLogDao
 import com.example.data.local.AuditLogEntity
 import com.example.data.local.InstalledPluginEntity
 import com.example.data.local.PluginDao
+import com.example.security.KairoSecurityScanner
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -166,13 +167,12 @@ class PluginSandboxEngine(
 
     fun validateManifestJson(rawJson: String): PluginValidationResult {
         val trimmed = rawJson.trim()
-        val forbiddenTokens = listOf(".dex", ".jar", ".so", "Runtime.getRuntime", "ProcessBuilder", "ClassLoader")
-        val foundForbidden = forbiddenTokens.filter { trimmed.contains(it, ignoreCase = true) }
-        if (foundForbidden.isNotEmpty()) {
+        val scan = KairoSecurityScanner.scanPluginManifestText(trimmed)
+        if (!scan.safe) {
             return PluginValidationResult(
                 valid = false,
                 sha256 = sha256(trimmed),
-                errors = listOf("Security block: forbidden native/DCL token(s): ${foundForbidden.joinToString()}"),
+                errors = scan.findings.ifEmpty { listOf(scan.summary) },
                 manifest = null,
             )
         }
@@ -272,6 +272,8 @@ class PluginSandboxEngine(
 
     fun decodePayload(manifestJson: String): DeclarativePluginPayload? =
         runCatching { json.decodeFromString<PluginManifest>(manifestJson).payload }.getOrNull()
+
+    fun encodeManifestJson(manifest: PluginManifest): String = json.encodeToString(manifest)
 
     fun sha256(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())

@@ -56,4 +56,19 @@ sealed interface KairoRoute {
 
     @Serializable
     data object WhatsNew : KairoRoute
+
+    @Serializable
+    data object ArtistMusic : KairoRoute
+
+    @Serializable
+    data object Legal : KairoRoute
+
+    @Serializable
+    data object ViralHub : KairoRoute
+
+    @Serializable
+    data object ShortsFeed : KairoRoute
+
+    @Serializable
+    data object ChaosZone : KairoRoute
 }

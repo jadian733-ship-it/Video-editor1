@@ -787,11 +787,34 @@ private class KairoShaderProgram(
                     col *= mix(1.0, vig, clamp(uVignette, 0.0, 1.0));
                 }
 
-                // Keying alpha / matte simulation
+                // Keying alpha / Auto Remove Background & Chroma Key matte extraction
                 float alpha = baseSample.a * clamp(uOpacity, 0.05, 1.0);
                 if (uChromaKey > 0.001) {
-                    float greenDist = length(col - vec3(0.05, 0.85, 0.15));
-                    alpha *= smoothstep(0.25 * uChromaKey, 0.55 * uChromaKey + 0.05, greenDist);
+                    if (uParamB >= 0.50) {
+                        // Adaptive border-sampled subject cutout + spill suppression
+                        vec3 bgTopL = texture2D(uTexSampler, vec2(0.03, 0.04)).rgb;
+                        vec3 bgTopR = texture2D(uTexSampler, vec2(0.97, 0.04)).rgb;
+                        vec3 bgBotL = texture2D(uTexSampler, vec2(0.03, 0.94)).rgb;
+                        vec3 bgBotR = texture2D(uTexSampler, vec2(0.97, 0.94)).rgb;
+                        vec3 avgBorder = (bgTopL + bgTopR + bgBotL + bgBotR) * 0.25;
+                        float dCorner = min(
+                            min(distance(col, bgTopL), distance(col, bgTopR)),
+                            min(distance(col, bgBotL), distance(col, bgBotR))
+                        );
+                        float dAvg = distance(col, avgBorder);
+                        float distBg = min(dCorner, dAvg);
+                        float centerBias = smoothstep(0.68, 0.14, length(safeUv - vec2(0.5, 0.48)));
+                        float thr = mix(0.14, 0.52, clamp(uParamA, 0.05, 0.95)) * clamp(uChromaKey, 0.35, 1.2);
+                        float matte = smoothstep(thr * 0.72, thr + 0.14, distBg + centerBias * 0.22);
+                        col = mix(vec3(0.03, 0.04, 0.06), col, matte);
+                        alpha *= matte;
+                    } else {
+                        float greenDist = length(col - vec3(0.05, 0.85, 0.15));
+                        float blueDist = length(col - vec3(0.08, 0.25, 0.90));
+                        float keyDist = min(greenDist, blueDist * 1.12);
+                        float matte = smoothstep(0.22 * uParamA * uChromaKey, 0.55 * uParamA * uChromaKey + 0.08, keyDist);
+                        alpha *= matte;
+                    }
                 }
                 if (uLumaKey > 0.001) {
                     alpha *= smoothstep(uLumaKey * 0.5, uLumaKey * 0.5 + 0.15, luma);

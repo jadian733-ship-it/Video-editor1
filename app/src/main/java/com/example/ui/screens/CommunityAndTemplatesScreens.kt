@@ -1,21 +1,31 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -24,11 +34,17 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +69,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.model.AspectRatioPreset
@@ -62,6 +83,9 @@ import com.example.core.model.TextLayerConfig
 import com.example.core.model.TimelineClip
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.TrackType
+import com.example.data.local.DiscordChatMessage
+import com.example.data.local.DiscordServerInfo
+import com.example.data.local.InAppCreatorProfile
 import com.example.data.local.ProjectEntity
 import com.example.data.remote.CloudCommunityPost
 import com.example.data.remote.CloudTemplateListing
@@ -409,241 +433,643 @@ fun CommunityScreen(
     cloudVm: CloudEcosystemViewModel?,
     onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
     onStatusToast: (String) -> Unit,
+    discordServers: List<DiscordServerInfo> = emptyList(),
+    discordMessages: List<DiscordChatMessage> = emptyList(),
+    creatorDirectory: List<InAppCreatorProfile> = emptyList(),
+    onPostDiscordMessage: (serverId: String, channelId: String, body: String, remixCode: String) -> Unit = { _, _, _, _ -> },
+    onReactDiscordMessage: (String) -> Unit = {},
+    onImportRemixCode: (String) -> Unit = {},
+    onOpenTeams: () -> Unit = {},
+    onOpenArtistMusic: () -> Unit = {},
 ) {
-    if (cloudVm == null) {
-        GoogleSignInGateCard(
-            featureTitle = "KAIRO Community Hub",
-            featureDescription = "Sign in with Google to share edit showcases, AMV challenges, shader recipes, comments, and bookmarks.",
-            onSignInClick = onSignInClick,
-        )
-        return
+    var hubMode by remember { mutableStateOf("Discord") }
+
+    // Discord Server & Channel states
+    var selectedServerId by remember(discordServers) {
+        mutableStateOf(discordServers.firstOrNull()?.id ?: "srv_official")
     }
-
-    val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(msg) {
-        msg?.let {
-            onStatusToast(it)
-            cloudVm.clearMessage()
-        }
+    val activeServer = discordServers.firstOrNull { it.id == selectedServerId } ?: discordServers.firstOrNull()
+    var selectedChannelId by remember(activeServer?.id) {
+        mutableStateOf(activeServer?.channels?.firstOrNull()?.id ?: "ch_welcome")
     }
+    val activeChannel = activeServer?.channels?.firstOrNull { it.id == selectedChannelId }
+        ?: activeServer?.channels?.firstOrNull()
+    var composerText by remember { mutableStateOf("") }
+    var composerRemixCode by remember { mutableStateOf("") }
+    var showRemixInput by remember { mutableStateOf(false) }
 
-    val postsState by cloudVm.postsState.collectAsStateWithLifecycle()
-    val bookmarks by cloudVm.bookmarksState.collectAsStateWithLifecycle()
-    val commentsState by cloudVm.selectedPostComments.collectAsStateWithLifecycle()
-
-    var category by remember { mutableStateOf("All") }
-    var searchQuery by remember { mutableStateOf("") }
-    var challengeFilter by remember { mutableStateOf("All") }
-    var showCreatePost by remember { mutableStateOf(false) }
-    var activeCommentPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
-    var reportPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0D11)),
     ) {
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Community Showcase", style = MaterialTheme.typography.headlineMedium)
-                    Text("Edits, AMVs, tutorials & weekly shader challenges", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Button(onClick = { showCreatePost = true }, modifier = Modifier.testTag("community_new_post_button")) {
-                    Text("Post Edit")
-                }
+        // Top Segmented Switcher: Discord Channels | Creators & Collab | Cloud Feed
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                Triple("Discord", "Discord Servers", Icons.Rounded.Forum),
+                Triple("Creators", "Creators & Collab", Icons.Rounded.Groups),
+                Triple("Cloud", "Cloud Feed", Icons.Rounded.CloudUpload),
+            ).forEach { (id, label, icon) ->
+                FilterChip(
+                    selected = hubMode == id,
+                    onClick = { hubMode = id },
+                    leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("community_mode_$id"),
+                )
             }
         }
 
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search posts, tags, FX recipes...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("community_search_input"),
-            )
-        }
+        when (hubMode) {
+            "Discord" -> {
+                val channelMessages = remember(discordMessages, activeServer?.id, activeChannel?.id) {
+                    discordMessages.filter {
+                        it.channelId == (activeChannel?.id ?: selectedChannelId)
+                    }
+                }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("All", "Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
-                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
-                    }
-                }
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("All", "#AMVWeekly", "#VelocityEdit", "#ShaderLab", "#KineticType").forEach { tag ->
-                        FilterChip(
-                            selected = challengeFilter == tag,
-                            onClick = { challengeFilter = tag },
-                            label = { Text(if (tag == "All") "All Challenges" else tag) },
-                        )
-                    }
-                }
-            }
-        }
-
-        when (val st = postsState) {
-            is CloudUiState.Loading -> item { CircularProgressIndicator() }
-            is CloudUiState.Error -> item {
-                KairoSectionCard(title = "Community Error") { Text(st.message, color = LocalKairoColors.current.error) }
-            }
-            is CloudUiState.Success -> {
-                val filtered = st.data.filter { post ->
-                    (category == "All" || post.category == category) &&
-                        (challengeFilter == "All" || post.challengeTag.equals(challengeFilter, ignoreCase = true)) &&
-                        (searchQuery.isBlank() ||
-                            post.title.contains(searchQuery, ignoreCase = true) ||
-                            post.caption.contains(searchQuery, ignoreCase = true) ||
-                            post.recipeSummary.contains(searchQuery, ignoreCase = true) ||
-                            post.tagsCsv.contains(searchQuery, ignoreCase = true))
-                }
-                if (filtered.isEmpty()) {
-                    item {
-                        KairoSectionCard(title = "Be the First to Post", subtitle = "Share your timeline recipe or AMV drop with the community.") {}
-                    }
-                } else {
-                    items(filtered, key = { it.id }) { post ->
-                        val bookmarked = post.id in bookmarks
-                        KairoSectionCard(
-                            title = post.title,
-                            subtitle = "${post.authorName} (${post.authorHandle}) • ${post.category} • ${post.aspectRatio}",
-                            trailing = { KairoMetricBadge(post.challengeTag.ifBlank { post.aspectRatio }) },
+                val context = LocalContext.current
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Featured Official Community Discord Invite: Velvet & Midnight
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF1D113A), Color(0xFF0E1A2F), Color(0xFF083A4E)),
+                                ),
+                            )
+                            .border(1.dp, Color(0xFFA78BFA).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(post.caption, style = MaterialTheme.typography.bodyMedium)
-                            if (post.recipeSummary.isNotBlank()) {
-                                Text("FX Recipe: ${post.recipeSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "Velvet & Midnight Discord",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "Video tutorials, fun hangout & meet editing friends",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD1D5DF),
+                                )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL)),
+                                        )
+                                    }.onFailure {
+                                        onStatusToast("Discord link: ${com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL}")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF00E5FF),
+                                    contentColor = Color(0xFF061018),
+                                ),
+                                modifier = Modifier.testTag("join_velvet_midnight_discord_button"),
                             ) {
-                                Row {
-                                    TextButton(onClick = { cloudVm.toggleLike(post) }, modifier = Modifier.testTag("like_post_${post.id}")) {
-                                        Icon(Icons.Rounded.Favorite, contentDescription = "Like", modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("${post.likeCount}")
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Join Server", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    // Server Rail + Channels Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        discordServers.forEach { srv ->
+                            val selected = srv.id == activeServer?.id
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) Color(0xFF00E5FF).copy(alpha = 0.16f) else Color(0xFF141820),
+                                border = BorderStroke(1.dp, if (selected) Color(0xFF00E5FF) else Color(0xFF232A38)),
+                                modifier = Modifier
+                                    .clickable {
+                                        selectedServerId = srv.id
+                                        selectedChannelId = srv.channels.firstOrNull()?.id ?: selectedChannelId
                                     }
-                                    TextButton(onClick = {
-                                        activeCommentPost = post
-                                        cloudVm.selectPostForComments(post.id)
-                                    }) {
-                                        Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Comments", modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("${post.commentCount}")
-                                    }
-                                }
-                                Row {
-                                    IconButton(onClick = { cloudVm.toggleBookmark(post) }) {
-                                        Icon(
-                                            if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                            contentDescription = "Bookmark",
-                                            tint = if (bookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    .testTag("discord_server_${srv.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) Color(0xFF00E5FF) else Color(0xFF232A38)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            srv.badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color(0xFF061018) else Color.White,
                                         )
                                     }
-                                    IconButton(onClick = { reportPost = post }) {
-                                        Icon(Icons.Rounded.Flag, contentDescription = "Report post")
+                                    Column {
+                                        Text(srv.name, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                        Text(srv.memberCountLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF9AA3B5))
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // Channel Chips Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        activeServer?.channels.orEmpty().forEach { ch ->
+                            FilterChip(
+                                selected = ch.id == activeChannel?.id,
+                                onClick = { selectedChannelId = ch.id },
+                                label = { Text("#${ch.name}") },
+                                modifier = Modifier.testTag("discord_channel_${ch.id}"),
+                            )
+                        }
+                    }
+
+                    activeChannel?.let { ch ->
+                        Text(
+                            "#${ch.name} — ${ch.topic}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA3B5),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    // Messages Feed
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (channelMessages.isEmpty()) {
+                            item {
+                                KairoSectionCard(
+                                    title = "Quiet in #${activeChannel?.name ?: "channel"}",
+                                    subtitle = "Drop a message, editing tip, or paste a KAIRO-RMX remix code below!",
+                                ) {}
+                            }
+                        } else {
+                            items(channelMessages, key = { it.id }) { msg ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF141820),
+                                    border = BorderStroke(1.dp, Color(0xFF232A38)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(msg.authorName, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                KairoMetricBadge(msg.authorBadge)
+                                            }
+                                            TextButton(
+                                                onClick = { onReactDiscordMessage(msg.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.ThumbUp, contentDescription = "React", modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("${msg.reactionsCount}")
+                                            }
+                                        }
+                                        Text(msg.body, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE2E8F0))
+                                        if (msg.attachmentSummary.isNotBlank()) {
+                                            Text(
+                                                msg.attachmentSummary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF9AA3B5),
+                                            )
+                                        }
+                                        if (msg.remixCode.startsWith("KAIRO-RMX:")) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color(0xFF00E5FF).copy(alpha = 0.12f),
+                                                border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onImportRemixCode(msg.remixCode) },
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        "Interactive Remix Timeline • ${msg.remixCode.take(24)}...",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color(0xFF00E5FF),
+                                                    )
+                                                    Text("Import Edit", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Chat Composer
+                    Surface(
+                        color = Color(0xFF141820),
+                        border = BorderStroke(1.dp, Color(0xFF232A38)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (showRemixInput) {
+                                OutlinedTextField(
+                                    value = composerRemixCode,
+                                    onValueChange = { composerRemixCode = it },
+                                    label = { Text("Attach KAIRO-RMX:... remix code (optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TextButton(onClick = { showRemixInput = !showRemixInput }) {
+                                    Text(if (showRemixInput) "-RMX" else "+RMX", color = Color(0xFF00E5FF))
+                                }
+                                OutlinedTextField(
+                                    value = composerText,
+                                    onValueChange = { composerText = it },
+                                    placeholder = { Text("Message #${activeChannel?.name ?: "channel"}") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("discord_composer_input"),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val srv = activeServer?.id ?: selectedServerId
+                                        val ch = activeChannel?.id ?: selectedChannelId
+                                        if (composerText.isNotBlank() || composerRemixCode.isNotBlank()) {
+                                            onPostDiscordMessage(srv, ch, composerText, composerRemixCode)
+                                            composerText = ""
+                                            composerRemixCode = ""
+                                            showRemixInput = false
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF00E5FF))
+                                        .testTag("discord_send_button"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = Color(0xFF061018))
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    }
 
-    if (showCreatePost) {
-        var title by remember { mutableStateOf("") }
-        var caption by remember { mutableStateOf("") }
-        var cat by remember { mutableStateOf("AMV") }
-        var recipe by remember { mutableStateOf("Manga Flash + Beat Shake + Arctic Chrome LUT") }
-        var challengeTag by remember { mutableStateOf("#AMVWeekly") }
-        AlertDialog(
-            onDismissRequest = { showCreatePost = false },
-            title = { Text("Publish Community Post") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("post_title_input"))
-                    OutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption / Notes") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = recipe, onValueChange = { recipe = it }, label = { Text("FX Recipe Summary") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = challengeTag, onValueChange = { challengeTag = it }, label = { Text("Challenge Tag (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
-                            FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    cloudVm.publishShowcasePost(title, caption, cat, "16:9", "kairo,amv", recipe, challengeTag)
-                    showCreatePost = false
-                }, modifier = Modifier.testTag("confirm_publish_post_button")) { Text("Publish") }
-            },
-            dismissButton = { TextButton(onClick = { showCreatePost = false }) { Text("Cancel") } },
-        )
-    }
-
-    activeCommentPost?.let { post ->
-        var commentInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {
-                activeCommentPost = null
-                cloudVm.selectPostForComments(null)
-            },
-            title = { Text("Comments: ${post.title}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (val cst = commentsState) {
-                        is CloudUiState.Loading -> CircularProgressIndicator()
-                        is CloudUiState.Error -> Text(cst.message, color = LocalKairoColors.current.error)
-                        is CloudUiState.Success -> {
-                            if (cst.data.isEmpty()) Text("No comments yet.", style = MaterialTheme.typography.bodySmall)
-                            cst.data.take(8).forEach { c ->
-                                Text("${c.authorName}: ${c.body}", style = MaterialTheme.typography.bodySmall)
+            "Creators" -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        KairoSectionCard(
+                            title = "In-App Creators & Collaboration",
+                            subtitle = "Team up for MEPs, co-edit timelines, and pull original soundtracks from independent artists.",
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onOpenTeams,
+                                    modifier = Modifier.weight(1f).testTag("creators_open_teams_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Collab Teams")
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenArtistMusic,
+                                    modifier = Modifier.weight(1f).testTag("creators_open_music_button"),
+                                ) {
+                                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Artists Music")
+                                }
                             }
                         }
                     }
-                    OutlinedTextField(value = commentInput, onValueChange = { commentInput = it }, label = { Text("Add a comment") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (commentInput.isNotBlank()) {
-                        cloudVm.addComment(post.id, commentInput)
-                        commentInput = ""
-                    }
-                }) { Text("Send") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    activeCommentPost = null
-                    cloudVm.selectPostForComments(null)
-                }) { Text("Close") }
-            },
-        )
-    }
 
-    reportPost?.let { post ->
-        var reason by remember { mutableStateOf("Spam or off-topic content") }
-        AlertDialog(
-            onDismissRequest = { reportPost = null },
-            title = { Text("Report '${post.title}'") },
-            text = {
-                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
-            },
-            confirmButton = {
-                Button(onClick = {
-                    cloudVm.submitModerationReport("POST", post.id, reason)
-                    reportPost = null
-                }) { Text("Submit Report") }
-            },
-            dismissButton = { TextButton(onClick = { reportPost = null }) { Text("Cancel") } },
-        )
+                    items(creatorDirectory, key = { it.handle }) { creator ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF141820),
+                            border = BorderStroke(1.dp, Color(0xFF232A38)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(creator.displayName, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                        if (creator.verifiedArtist) {
+                                            Icon(Icons.Rounded.Verified, contentDescription = "Verified Creator", tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    KairoMetricBadge(creator.followersLabel)
+                                }
+                                Text("${creator.handle} • ${creator.specialty}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9AA3B5))
+                                Text("Signature Recipe: ${creator.featuredRecipe}", style = MaterialTheme.typography.labelMedium, color = Color(0xFF00E5FF))
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                if (cloudVm == null) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        GoogleSignInGateCard(
+                            featureTitle = "Cloud Community Showcase",
+                            featureDescription = "Sign in with Google to publish showcase posts, likes, comments, and bookmarks synced via Firestore.",
+                            onSignInClick = onSignInClick,
+                        )
+                    }
+                    return
+                }
+
+                val msg by cloudVm.actionMessage.collectAsStateWithLifecycle()
+                LaunchedEffect(msg) {
+                    msg?.let {
+                        onStatusToast(it)
+                        cloudVm.clearMessage()
+                    }
+                }
+
+                val postsState by cloudVm.postsState.collectAsStateWithLifecycle()
+                val bookmarks by cloudVm.bookmarksState.collectAsStateWithLifecycle()
+                val commentsState by cloudVm.selectedPostComments.collectAsStateWithLifecycle()
+
+                var category by remember { mutableStateOf("All") }
+                var searchQuery by remember { mutableStateOf("") }
+                var challengeFilter by remember { mutableStateOf("All") }
+                var showCreatePost by remember { mutableStateOf(false) }
+                var activeCommentPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
+                var reportPost by remember { mutableStateOf<CloudCommunityPost?>(null) }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Community Showcase", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                                Text("Edits, AMVs, tutorials & weekly shader challenges", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(onClick = { showCreatePost = true }, modifier = Modifier.testTag("community_new_post_button")) {
+                                Text("Post Edit")
+                            }
+                        }
+                    }
+
+                    item {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search posts, tags, FX recipes...") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("community_search_input"),
+                        )
+                    }
+
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("All", "Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
+                                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                                }
+                            }
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("All", "#AMVWeekly", "#VelocityEdit", "#ShaderLab", "#KineticType").forEach { tag ->
+                                    FilterChip(
+                                        selected = challengeFilter == tag,
+                                        onClick = { challengeFilter = tag },
+                                        label = { Text(if (tag == "All") "All Challenges" else tag) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    when (val st = postsState) {
+                        is CloudUiState.Loading -> item { CircularProgressIndicator() }
+                        is CloudUiState.Error -> item {
+                            KairoSectionCard(title = "Community Error") { Text(st.message, color = LocalKairoColors.current.error) }
+                        }
+                        is CloudUiState.Success -> {
+                            val filtered = st.data.filter { post ->
+                                (category == "All" || post.category == category) &&
+                                    (challengeFilter == "All" || post.challengeTag.equals(challengeFilter, ignoreCase = true)) &&
+                                    (searchQuery.isBlank() ||
+                                        post.title.contains(searchQuery, ignoreCase = true) ||
+                                        post.caption.contains(searchQuery, ignoreCase = true) ||
+                                        post.recipeSummary.contains(searchQuery, ignoreCase = true) ||
+                                        post.tagsCsv.contains(searchQuery, ignoreCase = true))
+                            }
+                            if (filtered.isEmpty()) {
+                                item {
+                                    KairoSectionCard(title = "Be the First to Post", subtitle = "Share your timeline recipe or AMV drop with the community.") {}
+                                }
+                            } else {
+                                items(filtered, key = { it.id }) { post ->
+                                    val bookmarked = post.id in bookmarks
+                                    KairoSectionCard(
+                                        title = post.title,
+                                        subtitle = "${post.authorName} (${post.authorHandle}) • ${post.category} • ${post.aspectRatio}",
+                                        trailing = { KairoMetricBadge(post.challengeTag.ifBlank { post.aspectRatio }) },
+                                    ) {
+                                        Text(post.caption, style = MaterialTheme.typography.bodyMedium)
+                                        if (post.recipeSummary.isNotBlank()) {
+                                            Text("FX Recipe: ${post.recipeSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row {
+                                                TextButton(onClick = { cloudVm.toggleLike(post) }, modifier = Modifier.testTag("like_post_${post.id}")) {
+                                                    Icon(Icons.Rounded.Favorite, contentDescription = "Like", modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("${post.likeCount}")
+                                                }
+                                                TextButton(onClick = {
+                                                    activeCommentPost = post
+                                                    cloudVm.selectPostForComments(post.id)
+                                                }) {
+                                                    Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Comments", modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("${post.commentCount}")
+                                                }
+                                            }
+                                            Row {
+                                                IconButton(onClick = { cloudVm.toggleBookmark(post) }) {
+                                                    Icon(
+                                                        if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                        contentDescription = "Bookmark",
+                                                        tint = if (bookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                IconButton(onClick = { reportPost = post }) {
+                                                    Icon(Icons.Rounded.Flag, contentDescription = "Report post")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showCreatePost) {
+                    var title by remember { mutableStateOf("") }
+                    var caption by remember { mutableStateOf("") }
+                    var cat by remember { mutableStateOf("AMV") }
+                    var recipe by remember { mutableStateOf("Manga Flash + Beat Shake + Arctic Chrome LUT") }
+                    var challengeTag by remember { mutableStateOf("#AMVWeekly") }
+                    AlertDialog(
+                        onDismissRequest = { showCreatePost = false },
+                        title = { Text("Publish Community Post") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("post_title_input"))
+                                OutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption / Notes") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = recipe, onValueChange = { recipe = it }, label = { Text("FX Recipe Summary") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = challengeTag, onValueChange = { challengeTag = it }, label = { Text("Challenge Tag (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Edit Showcase", "AMV", "Tutorial", "Challenge", "Discussion").forEach { c ->
+                                        FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                cloudVm.publishShowcasePost(title, caption, cat, "16:9", "kairo,amv", recipe, challengeTag)
+                                showCreatePost = false
+                            }, modifier = Modifier.testTag("confirm_publish_post_button")) { Text("Publish") }
+                        },
+                        dismissButton = { TextButton(onClick = { showCreatePost = false }) { Text("Cancel") } },
+                    )
+                }
+
+                activeCommentPost?.let { post ->
+                    var commentInput by remember { mutableStateOf("") }
+                    AlertDialog(
+                        onDismissRequest = {
+                            activeCommentPost = null
+                            cloudVm.selectPostForComments(null)
+                        },
+                        title = { Text("Comments: ${post.title}") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when (val cst = commentsState) {
+                                    is CloudUiState.Loading -> CircularProgressIndicator()
+                                    is CloudUiState.Error -> Text(cst.message, color = LocalKairoColors.current.error)
+                                    is CloudUiState.Success -> {
+                                        if (cst.data.isEmpty()) Text("No comments yet.", style = MaterialTheme.typography.bodySmall)
+                                        cst.data.take(8).forEach { c ->
+                                            Text("${c.authorName}: ${c.body}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(value = commentInput, onValueChange = { commentInput = it }, label = { Text("Add a comment") }, modifier = Modifier.fillMaxWidth())
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (commentInput.isNotBlank()) {
+                                    cloudVm.addComment(post.id, commentInput)
+                                    commentInput = ""
+                                }
+                            }) { Text("Send") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                activeCommentPost = null
+                                cloudVm.selectPostForComments(null)
+                            }) { Text("Close") }
+                        },
+                    )
+                }
+
+                reportPost?.let { post ->
+                    var reason by remember { mutableStateOf("Spam or off-topic content") }
+                    AlertDialog(
+                        onDismissRequest = { reportPost = null },
+                        title = { Text("Report '${post.title}'") },
+                        text = {
+                            OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                cloudVm.submitModerationReport("POST", post.id, reason)
+                                reportPost = null
+                            }) { Text("Submit Report") }
+                        },
+                        dismissButton = { TextButton(onClick = { reportPost = null }) { Text("Cancel") } },
+                    )
+                }
+            }
+        }
     }
 }
 

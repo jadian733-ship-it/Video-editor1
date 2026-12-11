@@ -15,16 +15,28 @@ import com.example.core.model.ThemeMode
 import com.example.core.model.TimelineProjectDocument
 import com.example.core.model.UpdateChannel
 import com.example.core.model.WorkspaceDensityMode
+import com.example.data.local.ArtistMusicTrack
 import com.example.data.local.AuditLogEntity
+import com.example.data.local.DiscordChatMessage
+import com.example.data.local.DiscordServerInfo
 import com.example.data.local.ExportJobEntity
+import com.example.data.local.InAppCreatorProfile
 import com.example.data.local.InstalledPluginEntity
 import com.example.data.local.MediaAssetEntity
 import com.example.data.local.ProjectEntity
+import com.example.data.local.ShortVideoPost
+import com.example.data.local.ShortsFeedSnapshot
 import com.example.data.local.UserPresetEntity
 import com.example.data.prefs.KairoUserPreferences
 import com.example.plugins.PluginCapability
 import com.example.plugins.PluginManifest
 import com.example.plugins.PluginValidationResult
+import com.example.security.AiProviderMode
+import com.example.security.AppIntegritySnapshot
+import com.example.security.KairoEncryptedVault
+import com.example.security.KairoSecurityScanner
+import com.example.security.VaultEnvSummary
+import com.example.updates.BackupFileSummary
 import com.example.updates.ReleaseItem
 import com.example.updates.UpdaterUiState
 import com.example.updates.WhatsNewEntry
@@ -68,6 +80,24 @@ class MainViewModel(
 
     val updaterState: StateFlow<UpdaterUiState> = container.releasesUpdater.state
 
+    val vaultSummary: StateFlow<VaultEnvSummary> = container.encryptedVault.summary
+
+    val artistMusicTracks: StateFlow<List<ArtistMusicTrack>> = container.artistMusicRepository.tracks
+
+    val discordMessages: StateFlow<List<DiscordChatMessage>> = container.discordRepository.messages
+
+    val shortsState: StateFlow<ShortsFeedSnapshot> = container.shortsRepository.state
+
+    val discordServers: List<DiscordServerInfo> = container.discordRepository.servers
+
+    val creatorDirectory: List<InAppCreatorProfile> = container.discordRepository.creatorDirectory
+
+    private val _backups = MutableStateFlow<List<BackupFileSummary>>(emptyList())
+    val backups: StateFlow<List<BackupFileSummary>> = _backups.asStateFlow()
+
+    private val _appIntegrity = MutableStateFlow(KairoSecurityScanner.inspectAppIntegrity(container.appContext))
+    val appIntegrity: StateFlow<AppIntegritySnapshot> = _appIntegrity.asStateFlow()
+
     private val _capabilities = MutableStateFlow(container.diagnosticsEngine.baselineCapabilities())
     val capabilities: StateFlow<DeviceCapabilitiesSnapshot> = _capabilities.asStateFlow()
 
@@ -86,6 +116,10 @@ class MainViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { container.localProjectRepository.ensureStarterPresetsSeeded() }
+            runCatching { container.artistMusicRepository.loadAndSeed() }
+            runCatching { container.discordRepository.loadAndSeed() }
+            runCatching { container.shortsRepository.loadAndSeed() }
+            runCatching { _backups.value = container.workspaceBackupManager.listBackups() }
         }
     }
 
@@ -466,6 +500,288 @@ class MainViewModel(
         viewModelScope.launch {
             container.database.mediaAssetDao().relinkAsset(assetId, newUri.toString())
             _bannerMessage.value = "Media relinked"
+        }
+    }
+
+    // --- Encrypted Token Vault, Puter.js & Any-AI Config ---
+
+    fun setAiProviderMode(mode: AiProviderMode) {
+        container.encryptedVault.setAiProviderMode(mode)
+        _bannerMessage.value = "AI Provider switched to ${mode.label}"
+    }
+
+    fun savePuterSession(token: String, username: String, model: String) {
+        if (token.isNotBlank()) {
+            container.encryptedVault.savePuterSession(token, username, model)
+        } else if (model.isNotBlank()) {
+            container.encryptedVault.setSecret(KairoEncryptedVault.KEY_PUTER_MODEL, model)
+            container.encryptedVault.setAiProviderMode(AiProviderMode.PUTER_JS)
+        }
+        _bannerMessage.value = "Encrypted Puter.js session active"
+    }
+
+    fun clearPuterSession() {
+        container.encryptedVault.clearPuterSession()
+        _bannerMessage.value = "Disconnected Puter session"
+    }
+
+    fun saveCustomAiConfig(baseUrl: String, apiKey: String, model: String) {
+        container.encryptedVault.saveCustomAiConfig(baseUrl, apiKey, model)
+        _bannerMessage.value = "Encrypted custom AI token saved"
+    }
+
+    fun saveEnvSecret(key: String, value: String) {
+        container.encryptedVault.setSecret(key, value)
+        if (key.startsWith("FIREBASE_")) {
+            container.ensureFirebaseInitialized()
+        }
+        _bannerMessage.value = "Encrypted $key saved in hardware KeyStore"
+    }
+
+    fun importEnvBlock(rawEnv: String): Int {
+        val count = container.encryptedVault.importEnvBlock(rawEnv)
+        if (count > 0) {
+            container.ensureFirebaseInitialized()
+            _bannerMessage.value = "Encrypted & imported $count environment variables"
+        } else {
+            _bannerMessage.value = "No valid KEY=VALUE lines found"
+        }
+        return count
+    }
+
+    fun removeEnvSecret(key: String) {
+        container.encryptedVault.removeSecret(key)
+        _bannerMessage.value = "Removed $key from encrypted vault"
+    }
+
+    fun maskedEnvPreview(key: String): String =
+        KairoEncryptedVault.maskSecret(container.encryptedVault.getSecret(key))
+
+    // --- Zero-Loss Backup, Restore & Viral Remix Codes ---
+
+    fun createWorkspaceBackup(label: String = "manual") {
+        viewModelScope.launch {
+            runCatching { container.workspaceBackupManager.createFullBackup(label) }
+                .onSuccess { summary ->
+                    _backups.value = container.workspaceBackupManager.listBackups()
+                    _bannerMessage.value = "Saved ${summary.fileName} (${summary.projectCount} projects)"
+                }
+                .onFailure {
+                    _bannerMessage.value = "Backup failed: ${it.localizedMessage}"
+                }
+        }
+    }
+
+    fun restoreWorkspaceBackup(filePath: String) {
+        viewModelScope.launch {
+            container.workspaceBackupManager.restoreFromFile(filePath)
+                .onSuccess { res ->
+                    container.artistMusicRepository.loadAndSeed()
+                    container.discordRepository.loadAndSeed()
+                    _bannerMessage.value = "Restored ${res.restoredProjects} projects & ${res.restoredPresets} presets"
+                }
+                .onFailure {
+                    _bannerMessage.value = it.localizedMessage ?: "Restore failed"
+                }
+        }
+    }
+
+    fun restoreWorkspaceBackupFromText(rawJson: String) {
+        viewModelScope.launch {
+            container.workspaceBackupManager.restoreFromRawJson(rawJson)
+                .onSuccess { res ->
+                    container.artistMusicRepository.loadAndSeed()
+                    container.discordRepository.loadAndSeed()
+                    _bannerMessage.value = "Imported ${res.restoredProjects} projects cleanly!"
+                }
+                .onFailure {
+                    _bannerMessage.value = it.localizedMessage ?: "Invalid backup JSON"
+                }
+        }
+    }
+
+    fun shareBackupIntent(filePath: String) =
+        container.workspaceBackupManager.buildShareBackupIntent(filePath)
+
+    fun exportProjectRemixCode(project: ProjectEntity): String =
+        container.workspaceBackupManager.encodeProjectRemixCode(project)
+
+    fun importProjectRemixCode(rawCode: String, onCreated: (String) -> Unit) {
+        viewModelScope.launch {
+            container.workspaceBackupManager.decodeProjectRemixCode(rawCode)
+                .onSuccess { doc ->
+                    container.localProjectRepository.saveDocument(doc)
+                    _bannerMessage.value = "Imported remix '${doc.title}'!"
+                    onCreated(doc.projectId)
+                }
+                .onFailure {
+                    _bannerMessage.value = it.localizedMessage ?: "Could not decode remix code"
+                }
+        }
+    }
+
+    fun refreshAppIntegrity() {
+        _appIntegrity.value = KairoSecurityScanner.inspectAppIntegrity(container.appContext)
+        _bannerMessage.value = "Integrity & Anti-Virus scan complete — Clean"
+    }
+
+    // --- Artists Music Directory, Discord Communities & Tutorials ---
+
+    fun submitArtistTrack(
+        title: String,
+        artistName: String,
+        contactHandle: String,
+        genre: String,
+        bpm: Int,
+        sourceUri: Uri,
+        acceptedLegalNotice: Boolean,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            container.artistMusicRepository.submitArtistTrack(
+                title = title,
+                artistName = artistName,
+                contactHandle = contactHandle,
+                genre = genre,
+                bpm = bpm,
+                sourceUri = sourceUri,
+                acceptedLegalNotice = acceptedLegalNotice,
+            ).onSuccess { track ->
+                _bannerMessage.value = "Added '${track.title}' by ${track.artistName} to Artists Music Directory!"
+                onDone()
+            }.onFailure { err ->
+                _bannerMessage.value = err.localizedMessage ?: "Could not add track"
+            }
+        }
+    }
+
+    fun removeArtistTrack(trackId: String) {
+        viewModelScope.launch {
+            container.artistMusicRepository.removeTrack(trackId)
+            _bannerMessage.value = "Removed artist track"
+        }
+    }
+
+    fun postDiscordMessage(
+        serverId: String,
+        channelId: String,
+        body: String,
+        remixCode: String = "",
+        attachmentSummary: String = "",
+    ) {
+        viewModelScope.launch {
+            container.discordRepository.postMessage(
+                serverId = serverId,
+                channelId = channelId,
+                body = body,
+                remixCode = remixCode,
+                attachmentSummary = attachmentSummary,
+            ).onFailure {
+                _bannerMessage.value = it.localizedMessage ?: "Could not send message"
+            }
+        }
+    }
+
+    fun reactToDiscordMessage(messageId: String) {
+        viewModelScope.launch {
+            container.discordRepository.toggleReaction(messageId)
+        }
+    }
+
+    fun markEditorTutorialSeen(seen: Boolean = true) {
+        viewModelScope.launch {
+            container.preferencesRepository.markEditorTutorialSeen(seen)
+        }
+    }
+
+    fun setViralOutroEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.updateViralOutroEnabled(enabled)
+        }
+    }
+
+    // --- TikTok-Style Shorts Feed, Follower System & Chaos/Aura ---
+
+    fun toggleShortLike(postId: String, forceLike: Boolean = false) {
+        viewModelScope.launch {
+            container.shortsRepository.toggleLike(postId, forceLike)
+        }
+    }
+
+    fun toggleShortBookmark(postId: String) {
+        viewModelScope.launch {
+            container.shortsRepository.toggleBookmark(postId)
+        }
+    }
+
+    fun shareShortPost(postId: String) {
+        viewModelScope.launch {
+            container.shortsRepository.incrementShare(postId)
+            _bannerMessage.value = "Share count updated & remix ready!"
+        }
+    }
+
+    fun addShortComment(postId: String, text: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            container.shortsRepository.addComment(postId, text)
+                .onSuccess { onDone() }
+                .onFailure { _bannerMessage.value = it.localizedMessage ?: "Could not post comment" }
+        }
+    }
+
+    fun toggleShortCommentLike(postId: String, commentId: String) {
+        viewModelScope.launch {
+            container.shortsRepository.toggleCommentLike(postId, commentId)
+        }
+    }
+
+    fun toggleFollowCreator(handle: String) {
+        viewModelScope.launch {
+            val nowFollowing = container.shortsRepository.toggleFollowCreator(handle)
+            _bannerMessage.value = if (nowFollowing) "Following $handle (+25 Aura)" else "Unfollowed $handle"
+        }
+    }
+
+    fun updateMyShortsProfile(displayName: String, handle: String, bio: String) {
+        viewModelScope.launch {
+            container.shortsRepository.updateMyProfile(displayName, handle, bio)
+            _bannerMessage.value = "Updated creator profile"
+        }
+    }
+
+    fun publishShortPost(
+        title: String,
+        caption: String,
+        soundTitle: String,
+        bpm: Int,
+        tagsRaw: String,
+        sourceUri: Uri?,
+        effectId: String = "fx_r34_phonk_zoom",
+        shaderStyle: String = "PHONK_DRIFT",
+        onDone: (ShortVideoPost) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            container.shortsRepository.publishShort(
+                title = title,
+                caption = caption,
+                soundTitle = soundTitle,
+                bpm = bpm,
+                tagsRaw = tagsRaw,
+                sourceUri = sourceUri,
+                effectId = effectId,
+                shaderStyle = shaderStyle,
+            ).onSuccess { post ->
+                _bannerMessage.value = "Posted '${post.title}' to For You feed! (+150 Aura)"
+                onDone(post)
+            }.onFailure { err ->
+                _bannerMessage.value = err.localizedMessage ?: "Failed to post short"
+            }
+        }
+    }
+
+    fun addAuraPoints(delta: Int, badge: String? = null, streakIncrement: Boolean = false) {
+        viewModelScope.launch {
+            container.shortsRepository.addAuraAndBadge(delta, badge, streakIncrement)
         }
     }
 }

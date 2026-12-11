@@ -44,6 +44,8 @@ data class KairoUserPreferences(
     val notifyCommunityActivity: Boolean = true,
     val notifyTeamReviews: Boolean = true,
     val pluginKillSwitchActive: Boolean = false,
+    val hasSeenEditorTutorial: Boolean = false,
+    val viralOutroEnabled: Boolean = true,
 )
 
 class KairoPreferencesRepository(private val context: Context) {
@@ -70,6 +72,8 @@ class KairoPreferencesRepository(private val context: Context) {
         val NOTIFY_COMMUNITY = booleanPreferencesKey("notify_community")
         val NOTIFY_TEAM = booleanPreferencesKey("notify_team")
         val PLUGIN_KILL_SWITCH = booleanPreferencesKey("plugin_kill_switch")
+        val SEEN_EDITOR_TUTORIAL = booleanPreferencesKey("seen_editor_tutorial")
+        val VIRAL_OUTRO_ENABLED = booleanPreferencesKey("viral_outro_enabled")
     }
 
     val preferences: Flow<KairoUserPreferences> = context.kairoDataStore.data.map { prefs ->
@@ -96,6 +100,8 @@ class KairoPreferencesRepository(private val context: Context) {
             notifyCommunityActivity = prefs[Keys.NOTIFY_COMMUNITY] ?: true,
             notifyTeamReviews = prefs[Keys.NOTIFY_TEAM] ?: true,
             pluginKillSwitchActive = prefs[Keys.PLUGIN_KILL_SWITCH] ?: false,
+            hasSeenEditorTutorial = prefs[Keys.SEEN_EDITOR_TUTORIAL] ?: false,
+            viralOutroEnabled = prefs[Keys.VIRAL_OUTRO_ENABLED] ?: true,
         )
     }
 
@@ -125,6 +131,8 @@ class KairoPreferencesRepository(private val context: Context) {
     suspend fun updateNotifyCommunity(enabled: Boolean) = editKey(Keys.NOTIFY_COMMUNITY, enabled)
     suspend fun updateNotifyTeam(enabled: Boolean) = editKey(Keys.NOTIFY_TEAM, enabled)
     suspend fun updatePluginKillSwitch(active: Boolean) = editKey(Keys.PLUGIN_KILL_SWITCH, active)
+    suspend fun markEditorTutorialSeen(seen: Boolean = true) = editKey(Keys.SEEN_EDITOR_TUTORIAL, seen)
+    suspend fun updateViralOutroEnabled(enabled: Boolean) = editKey(Keys.VIRAL_OUTRO_ENABLED, enabled)
 
     suspend fun resetDefaults() {
         context.kairoDataStore.edit { it.clear() }

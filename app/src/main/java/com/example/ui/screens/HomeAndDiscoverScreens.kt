@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,25 +23,33 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,7 +90,15 @@ import com.example.data.local.UserPresetEntity
 import com.example.ui.components.KairoMetricBadge
 import com.example.ui.components.KairoSectionCard
 import com.example.ui.components.formatTimecode
+import com.example.ui.theme.KairoHotPink
+import com.example.ui.theme.KairoNeonGreen
+import com.example.ui.theme.KairoPureWhite
+import com.example.ui.theme.KairoVibrantBlue
+import com.example.ui.theme.KairoVibrantPurple
 import com.example.ui.theme.LocalKairoColors
+import com.example.updates.KairoPlannedFeaturesCatalog
+import com.example.updates.PlannedFeatureCategory
+import com.example.updates.PlannedFeatureStage
 import com.example.updates.WhatsNewEntry
 
 @Composable
@@ -724,57 +745,515 @@ fun WhatsNewScreen(
     onMarkViewed: (String) -> Unit,
     onTryFeature: (String) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedVersionTag by remember(entries) {
+        mutableStateOf(entries.firstOrNull()?.versionTag ?: "v1.2.0")
+    }
+    var activeSection by remember { mutableStateOf("All") }
+    var plannedQuery by remember { mutableStateOf("") }
+    var selectedPlannedCat by remember { mutableStateOf<PlannedFeatureCategory?>(null) }
+    var plannedVisibleCount by remember { mutableIntStateOf(40) }
+    var hypedFeatureIds by remember { mutableStateOf(setOf<String>()) }
+
+    val activeEntry = entries.firstOrNull { it.versionTag == selectedVersionTag } ?: entries.firstOrNull()
+    val sections = listOf("All", "Planned (1,000)", "New Features", "Patches", "Optimization", "Known Bugs", "Future")
+    val filteredPlanned = remember(plannedQuery, selectedPlannedCat) {
+        KairoPlannedFeaturesCatalog.search(plannedQuery, selectedPlannedCat)
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0B10)),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("What's New in KAIRO", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "Release history, verified capabilities, and experimental workstation tools",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        items(entries, key = { it.versionTag }) { entry ->
-            val viewed = entry.versionTag == lastViewedTag
-            KairoSectionCard(
-                title = "${entry.versionTag} • ${entry.releaseDate}",
-                subtitle = entry.headline,
-                trailing = {
-                    if (entry.experimental) {
-                        KairoMetricBadge("EXPERIMENTAL", accent = LocalKairoColors.current.warning)
-                    } else if (viewed) {
-                        KairoMetricBadge("VIEWED", accent = LocalKairoColors.current.success)
-                    }
-                },
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF1A0F36),
+                                Color(0xFF3E0F30),
+                                Color(0xFF0B2F4A),
+                                Color(0xFF0D2E20),
+                            ),
+                        ),
+                    )
+                    .border(1.5.dp, KairoHotPink.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                    .padding(18.dp),
             ) {
-                Text("New Features", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                entry.newFeatures.forEach { item ->
-                    Text("• $item", style = MaterialTheme.typography.bodySmall)
-                }
-                Text("Improvements & Fixes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                (entry.improvements + entry.fixes).forEach { item ->
-                    Text("• $item", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            onMarkViewed(entry.versionTag)
-                            onTryFeature(entry.tryRouteKey)
-                        },
-                        modifier = Modifier.testTag("try_whats_new_${entry.versionTag}"),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(entry.tryRouteLabel)
-                    }
-                    if (!viewed) {
-                        OutlinedButton(onClick = { onMarkViewed(entry.versionTag) }) {
-                            Text("Mark Read")
+                        KairoMetricBadge(
+                            "WHAT'S NEW • ${activeEntry?.versionTag ?: "LATEST"}",
+                            accent = KairoNeonGreen,
+                            icon = Icons.Rounded.NewReleases,
+                        )
+                        activeEntry?.let { entry ->
+                            if (entry.versionTag == lastViewedTag) {
+                                KairoMetricBadge("VIEWED", accent = KairoVibrantBlue)
+                            }
                         }
+                    }
+                    Text(
+                        text = activeEntry?.headline ?: "KAIRO Workstation Updates & Roadmap",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = KairoPureWhite,
+                    )
+                    Text(
+                        text = "Built with native Android optimization, transparent bug tracking & ${KairoPlannedFeaturesCatalog.totalCount} planned features always updated here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE5EAF2),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        activeEntry?.let { entry ->
+                            Button(
+                                onClick = {
+                                    onMarkViewed(entry.versionTag)
+                                    onTryFeature(entry.tryRouteKey)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = KairoNeonGreen,
+                                    contentColor = Color(0xFF061018),
+                                ),
+                                modifier = Modifier.testTag("try_whats_new_${entry.versionTag}"),
+                            ) {
+                                Text(entry.tryRouteLabel, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL)),
+                                    )
+                                }
+                            },
+                            border = BorderStroke(1.dp, KairoVibrantPurple),
+                            modifier = Modifier.testTag("whats_new_join_discord_button"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Forum,
+                                contentDescription = null,
+                                tint = KairoVibrantPurple,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Velvet & Midnight", color = KairoPureWhite)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Release Tag Switcher
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(entries, key = { it.versionTag }) { entry ->
+                    FilterChip(
+                        selected = entry.versionTag == activeEntry?.versionTag,
+                        onClick = { selectedVersionTag = entry.versionTag },
+                        label = {
+                            Text("${entry.versionTag} (${entry.releaseDate})")
+                        },
+                        modifier = Modifier.testTag("whats_new_version_${entry.versionTag}"),
+                    )
+                }
+            }
+        }
+
+        // Color-coded Category Tabs
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(sections) { sec ->
+                    FilterChip(
+                        selected = activeSection == sec,
+                        onClick = { activeSection = sec },
+                        label = { Text(sec) },
+                        modifier = Modifier.testTag("whats_new_section_$sec"),
+                    )
+                }
+            }
+        }
+
+        if (activeSection == "Planned (1,000)") {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF141820),
+                    border = BorderStroke(1.5.dp, KairoVibrantPurple.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Planned Features Roadmap (${KairoPlannedFeaturesCatalog.totalCount})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = KairoPureWhite,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            KairoMetricBadge("ALWAYS UPDATED", accent = KairoHotPink)
+                        }
+                        Text(
+                            text = "Every upcoming feature we plan to drop is tracked here. Search, filter by category, or Hype features to push them up the queue!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD1D5DB),
+                        )
+                        OutlinedTextField(
+                            value = plannedQuery,
+                            onValueChange = {
+                                plannedQuery = it
+                                plannedVisibleCount = 40
+                            },
+                            placeholder = { Text("Search 1,000 planned features (e.g. Duet, 3D, Vulkan, #0042)...") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = KairoVibrantBlue) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("planned_features_search_input"),
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedPlannedCat == null,
+                                    onClick = {
+                                        selectedPlannedCat = null
+                                        plannedVisibleCount = 40
+                                    },
+                                    label = { Text("All (${KairoPlannedFeaturesCatalog.totalCount})") },
+                                )
+                            }
+                            items(PlannedFeatureCategory.entries) { cat ->
+                                FilterChip(
+                                    selected = selectedPlannedCat == cat,
+                                    onClick = {
+                                        selectedPlannedCat = cat
+                                        plannedVisibleCount = 40
+                                    },
+                                    label = { Text("${cat.label} (100)") },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(filteredPlanned.take(plannedVisibleCount), key = { it.id }) { feat ->
+                val accent = Color(feat.category.accentHex)
+                val hyped = feat.id in hypedFeatureIds
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF131621),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                        ) {
+                            Text(
+                                text = "#${feat.number.toString().padStart(4, '0')}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = feat.category.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text("•", color = Color(0xFF6B7280))
+                                Text(
+                                    text = feat.stage.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (feat.stage == PlannedFeatureStage.NEXT_DROP) KairoNeonGreen else Color(0xFF9CA3AF),
+                                )
+                            }
+                            Text(
+                                text = feat.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = KairoPureWhite,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = feat.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD1D5DB),
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                hypedFeatureIds = if (hyped) hypedFeatureIds - feat.id else hypedFeatureIds + feat.id
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (hyped) KairoHotPink else Color(0xFF1E2430),
+                            modifier = Modifier.testTag("hype_${feat.id}"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("🔥", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "${feat.baseHypeVotes + if (hyped) 1 else 0}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KairoPureWhite,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filteredPlanned.size > plannedVisibleCount) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { plannedVisibleCount += 80 },
+                            colors = ButtonDefaults.buttonColors(containerColor = KairoVibrantPurple, contentColor = KairoPureWhite),
+                            modifier = Modifier.weight(1f).testTag("planned_load_more_button"),
+                        ) {
+                            Text("Load +80 More (${filteredPlanned.size - plannedVisibleCount} left)", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { plannedVisibleCount = filteredPlanned.size },
+                            border = BorderStroke(1.dp, KairoVibrantBlue),
+                            modifier = Modifier.testTag("planned_show_all_button"),
+                        ) {
+                            Text("Show All ${filteredPlanned.size}", color = KairoPureWhite)
+                        }
+                    }
+                }
+            }
+        } else if (activeEntry != null) {
+            if (activeSection == "All") {
+                item {
+                    Surface(
+                        onClick = { activeSection = "Planned (1,000)" },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF151226),
+                        border = BorderStroke(1.5.dp, KairoVibrantPurple.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth().testTag("whats_new_open_planned_1000"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                KairoMetricBadge("1,000 PLANNED FEATURES", accent = KairoVibrantPurple, icon = Icons.Rounded.RocketLaunch)
+                                KairoMetricBadge("OPEN ROADMAP →", accent = KairoNeonGreen)
+                            }
+                            Text(
+                                text = "See all ${KairoPlannedFeaturesCatalog.totalCount} upcoming drops we're building next!",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = KairoPureWhite,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = KairoPlannedFeaturesCatalog.allFeatures.take(3).joinToString(" • ") { "#${it.number} ${it.title}" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD1D5DB),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if ((activeSection == "All" || activeSection == "New Features") && activeEntry.newFeatures.isNotEmpty()) {
+                item {
+                    WhatsNewColorBlock(
+                        title = "New Features & Added (${activeEntry.newFeatures.size})",
+                        badge = "NEW",
+                        accent = KairoVibrantBlue,
+                        surfaceTint = Color(0xFF0E1D33),
+                        icon = Icons.Rounded.AutoAwesome,
+                        items = activeEntry.newFeatures,
+                    )
+                }
+            }
+
+            if ((activeSection == "All" || activeSection == "Patches") &&
+                (activeEntry.improvements.isNotEmpty() || activeEntry.fixes.isNotEmpty())
+            ) {
+                item {
+                    WhatsNewColorBlock(
+                        title = "Patches & Fixes (${activeEntry.improvements.size + activeEntry.fixes.size})",
+                        badge = "PATCHED",
+                        accent = KairoNeonGreen,
+                        surfaceTint = Color(0xFF0E291D),
+                        icon = Icons.Rounded.Build,
+                        items = activeEntry.fixes + activeEntry.improvements,
+                    )
+                }
+            }
+
+            if ((activeSection == "All" || activeSection == "Optimization") && activeEntry.deviceOptimizations.isNotEmpty()) {
+                item {
+                    WhatsNewColorBlock(
+                        title = "Device & Native Android Optimization (${activeEntry.deviceOptimizations.size})",
+                        badge = "2.1x SMOOTHER",
+                        accent = KairoPureWhite,
+                        surfaceTint = Color(0xFF1F2430),
+                        icon = Icons.Rounded.Speed,
+                        items = activeEntry.deviceOptimizations,
+                    )
+                }
+            }
+
+            if ((activeSection == "All" || activeSection == "Known Bugs") && activeEntry.knownBugs.isNotEmpty()) {
+                item {
+                    WhatsNewColorBlock(
+                        title = "Known Bugs We Are Working On (${activeEntry.knownBugs.size})",
+                        badge = "IN PROGRESS",
+                        accent = KairoHotPink,
+                        surfaceTint = Color(0xFF2D1220),
+                        icon = Icons.Rounded.BugReport,
+                        items = activeEntry.knownBugs,
+                    )
+                }
+            }
+
+            if ((activeSection == "All" || activeSection == "Future") && activeEntry.futureUpdates.isNotEmpty()) {
+                item {
+                    WhatsNewColorBlock(
+                        title = "Upcoming Drop Highlights (${activeEntry.futureUpdates.size})",
+                        badge = "NEXT UP",
+                        accent = KairoVibrantPurple,
+                        surfaceTint = Color(0xFF211338),
+                        icon = Icons.Rounded.RocketLaunch,
+                        items = activeEntry.futureUpdates,
+                    )
+                }
+            }
+
+            if (activeEntry.versionTag != lastViewedTag) {
+                item {
+                    OutlinedButton(
+                        onClick = { onMarkViewed(activeEntry.versionTag) },
+                        border = BorderStroke(1.dp, KairoNeonGreen),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = KairoNeonGreen, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mark ${activeEntry.versionTag} as Read", color = KairoPureWhite)
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun WhatsNewColorBlock(
+    title: String,
+    badge: String,
+    accent: androidx.compose.ui.graphics.Color,
+    surfaceTint: androidx.compose.ui.graphics.Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    items: List<String>,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = androidx.compose.ui.graphics.Color(0xFF141820),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(surfaceTint),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = androidx.compose.ui.graphics.Color.White,
+                    )
+                }
+                KairoMetricBadge(badge, accent = accent)
+            }
+
+            items.forEach { bullet ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(surfaceTint.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                    Text(
+                        text = bullet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.ui.graphics.Color(0xFFE5EAF2),
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -30,8 +30,14 @@ val KairoTextPrimary = Color(0xFFF8FAFC)
 val KairoTextSecondary = Color(0xFF9CA3AF)
 val KairoTextMuted = Color(0xFF6B7280)
 
-// Semantic Status
+// Semantic Status & Vibrant Multi-Color Accents (Green, Purple, Pink, Blue, White)
 val KairoSuccessEmerald = Color(0xFF34D399)
+val KairoNeonGreen = Color(0xFF22C55E)
+val KairoHotPink = Color(0xFFFF2A6D)
+val KairoBubblegumPink = Color(0xFFEC4899)
+val KairoVibrantBlue = Color(0xFF3B82F6)
+val KairoVibrantPurple = Color(0xFFA855F7)
+val KairoPureWhite = Color(0xFFFFFFFF)
 val KairoWarningAmber = Color(0xFFFBBF24)
 val KairoErrorCoral = Color(0xFFF87171)
 

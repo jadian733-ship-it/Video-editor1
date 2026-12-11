@@ -511,6 +511,33 @@ fun StudioViewport(
                             }
                         }
 
+                        // Visual cutout framing indicator when Auto Remove Background / Chroma Key is active in fallback mode
+                        if (clip?.effects?.any { it.enabled && it.type == EffectType.CHROMA_KEY } == true) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(Color.Transparent, Color(0xB307090C)),
+                                        ),
+                                    ),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xAA07090C),
+                                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                                ) {
+                                    Text(
+                                        text = "BG Cutout Active",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = kairoColors.kairoCyan,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
                         // Live Text Overlay Preview at Playhead
                         LiveTextOverlayStage(
                             clips = document.clips,

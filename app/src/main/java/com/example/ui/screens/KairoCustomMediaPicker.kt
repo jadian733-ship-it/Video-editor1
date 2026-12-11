@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.core.model.TrackType
+import com.example.data.local.ArtistMusicTrack
 import com.example.data.local.MediaAssetEntity
 import com.example.media.SfxPreset
 import com.example.ui.theme.LocalKairoColors
@@ -386,6 +388,7 @@ fun KairoCustomMediaPickerSheet(
     initialTab: Int = 0, // 0=Videos, 1=Photos, 2=Audio & Beats, 3=Stock Canvas
     allowMultiple: Boolean = true,
     libraryAssets: List<MediaAssetEntity>,
+    artistTracks: List<ArtistMusicTrack> = emptyList(),
     onConfirmSelection: (KairoPickerResult) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -429,15 +432,6 @@ fun KairoCustomMediaPickerSheet(
         }
     }
 
-    val deviceAudioLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            onConfirmSelection(KairoPickerResult(uris = listOf(uri)))
-            onDismiss()
-        }
-    }
-
     val linkDeviceFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri ->
@@ -454,7 +448,7 @@ fun KairoCustomMediaPickerSheet(
 
     val launchDeviceGallery: () -> Unit = {
         when (activeTab) {
-            2 -> deviceAudioLauncher.launch(arrayOf("audio/*"))
+            2 -> linkDeviceFolderLauncher.launch(null)
             1 -> {
                 if (allowMultiple) {
                     deviceMultiVisualLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -527,6 +521,14 @@ fun KairoCustomMediaPickerSheet(
     val sfxItems = remember(searchQuery) {
         SfxPreset.entries.filter {
             searchQuery.isBlank() || it.displayName.contains(searchQuery, ignoreCase = true)
+        }
+    }
+    val filteredArtistTracks = remember(artistTracks, searchQuery) {
+        artistTracks.filter {
+            searchQuery.isBlank() ||
+                it.title.contains(searchQuery, ignoreCase = true) ||
+                it.artistName.contains(searchQuery, ignoreCase = true) ||
+                it.genre.contains(searchQuery, ignoreCase = true)
         }
     }
     val matteItems = remember(searchQuery) {
@@ -625,7 +627,7 @@ fun KairoCustomMediaPickerSheet(
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = if (activeTab == 2) "Device Audio" else "Gallery",
+                                text = if (activeTab == 2) "Music Folder" else "Gallery",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
@@ -661,7 +663,7 @@ fun KairoCustomMediaPickerSheet(
             val tabs = listOf(
                 "Videos (${videoItems.size})",
                 "Photos (${photoItems.size})",
-                "Audio (${audioItems.size + sfxItems.size})",
+                "Audio (${audioItems.size + filteredArtistTracks.size + sfxItems.size})",
                 "Stock Canvas",
             )
             Row(
@@ -799,6 +801,20 @@ fun KairoCustomMediaPickerSheet(
                                 }
                             }
 
+                            item(span = { GridItemSpan(3) }) {
+                                Text(
+                                    text = if (activeTab == 0) {
+                                        "Videos Section (${videoItems.size})"
+                                    } else {
+                                        "Pictures Section (${photoItems.size})"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kairoColors.kairoCyan,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                )
+                            }
+
                             items(gridAssets, key = { it.key }) { item ->
                                 val sel = if (item.existingAsset != null) {
                                     CustomPickerSelection.AssetItem(item.existingAsset)
@@ -849,14 +865,84 @@ fun KairoCustomMediaPickerSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            if (audioItems.isNotEmpty()) {
+                            if (filteredArtistTracks.isNotEmpty()) {
                                 item {
                                     Text(
-                                        "Device & Library Audio (${audioItems.size})",
+                                        "Artists Music Directory (${filteredArtistTracks.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = kairoColors.kairoCyan,
+                                    )
+                                }
+                                items(filteredArtistTracks, key = { "artist_${it.id}" }) { tr ->
+                                    val entry = DeviceMediaEntry(
+                                        key = "artist_${tr.id}",
+                                        uriString = tr.uriString,
+                                        displayName = "${tr.title} — ${tr.artistName}",
+                                        mediaType = TrackType.AUDIO,
+                                        durationMs = tr.durationMs,
+                                        sourceLabel = "Artist • ${tr.bpm} BPM",
+                                    )
+                                    val sel = CustomPickerSelection.DeviceUriItem(entry)
+                                    val orderNum = selectedQueue.indexOf(sel).let { if (it >= 0) it + 1 else null }
+                                    CustomAudioListRow(
+                                        title = "${tr.title} — ${tr.artistName}",
+                                        subtitle = "${tr.genre} • ${tr.bpm} BPM • Royalty-Free Artist Track",
+                                        isSfx = false,
+                                        selectionOrder = orderNum,
+                                        onClick = { toggleSelection(sel) },
+                                    )
+                                }
+                            }
+
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (filteredArtistTracks.isNotEmpty()) 6.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Device & Linked Folder Audio (${audioItems.size})",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color(0xFF9CA3AF),
                                     )
+                                    Text(
+                                        text = if (linkedFolderCount > 0) "Add Folder" else "Link Music Folder",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = kairoColors.kairoCyan,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { linkDeviceFolderLauncher.launch(null) }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    )
                                 }
+                            }
+
+                            if (audioItems.isEmpty()) {
+                                item {
+                                    Surface(
+                                        onClick = { linkDeviceFolderLauncher.launch(null) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = kairoColors.editorSurface,
+                                        border = BorderStroke(1.dp, kairoColors.editorBorder),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = kairoColors.kairoCyan)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Grant Access to Your Music Folder", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                                Text("Tap to pick Music/ or Downloads/ once — songs appear right inside KAIRO without Android's file explorer.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8E929B))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
                                 items(audioItems, key = { it.key }) { item ->
                                     val sel = if (item.existingAsset != null) {
                                         CustomPickerSelection.AssetItem(item.existingAsset)
@@ -884,7 +970,7 @@ fun KairoCustomMediaPickerSheet(
                                     "Built-in Synth SFX & Beat Drops (${sfxItems.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = kairoColors.kairoCyan,
-                                    modifier = Modifier.padding(top = if (audioItems.isNotEmpty()) 6.dp else 0.dp),
+                                    modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
                             items(sfxItems, key = { it.name }) { sfx ->

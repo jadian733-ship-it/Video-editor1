@@ -598,6 +598,7 @@ fun CapCutRetouchAndEnhanceSheet(
     clip: TimelineClip?,
     onApplyRetouch: (skinSmooth: Float, clarity: Float, warmGlow: Float, motionBlur: Float, stabilizeCrop: Float) -> Unit,
     onToggleChromaKey: (enabled: Boolean, similarity: Float) -> Unit,
+    onToggleAutoCutout: (enabled: Boolean, strength: Float, autoAdaptive: Boolean) -> Unit = { e, s, _ -> onToggleChromaKey(e, s) },
     onOpenMaskEditor: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -618,6 +619,7 @@ fun CapCutRetouchAndEnhanceSheet(
     val chromaNode = clip?.effects?.firstOrNull { it.type == EffectType.CHROMA_KEY }
     var chromaEnabled by remember(clip?.id, chromaNode) { mutableStateOf(chromaNode != null) }
     var chromaSimilarity by remember(clip?.id, chromaNode) { mutableFloatStateOf(chromaNode?.paramA ?: 0.62f) }
+    var autoAdaptiveBg by remember(clip?.id, chromaNode) { mutableStateOf((chromaNode?.paramB ?: 0.78f) >= 0.50f) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -636,7 +638,7 @@ fun CapCutRetouchAndEnhanceSheet(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = kairoColors.kairoCyan)
-                    Text("Retouch, Motion Blur & Cutout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Retouch, Motion Blur & Auto Cutout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
@@ -644,7 +646,7 @@ fun CapCutRetouchAndEnhanceSheet(
             }
 
             if (clip == null) {
-                Text("Select a video or photo clip first to apply retouch or cutout.", color = Color(0xFF9CA3AF))
+                Text("Select a video or photo clip first to apply retouch or auto remove background.", color = Color(0xFF9CA3AF))
             } else {
                 RetouchSliderRow("Skin Smooth (Orton Soft)", skinSmooth) { skinSmooth = it }
                 RetouchSliderRow("AI Clarity & Sharpen", clarity) { clarity = it }
@@ -660,22 +662,45 @@ fun CapCutRetouchAndEnhanceSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Remove Background (Chroma Key)", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        Text("Key out green/blue backdrop in OpenGL ES", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CA3AF))
+                        Text("Auto Remove Background", style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (autoAdaptiveBg) "Smart corner-sampled subject cutout + spill removal" else "Green / Blue Screen Chroma Key matte",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF9CA3AF),
+                        )
                     }
                     Switch(
                         checked = chromaEnabled,
                         onCheckedChange = { enabled ->
                             chromaEnabled = enabled
-                            onToggleChromaKey(enabled, chromaSimilarity)
+                            onToggleAutoCutout(enabled, chromaSimilarity, autoAdaptiveBg)
                         },
                         colors = SwitchDefaults.colors(checkedTrackColor = kairoColors.kairoCyan),
+                        modifier = Modifier.testTag("auto_remove_bg_switch"),
                     )
                 }
                 if (chromaEnabled) {
-                    RetouchSliderRow("Chroma Key Similarity", chromaSimilarity) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = autoAdaptiveBg,
+                            onClick = {
+                                autoAdaptiveBg = true
+                                onToggleAutoCutout(true, chromaSimilarity, true)
+                            },
+                            label = { Text("Auto Cutout") },
+                        )
+                        FilterChip(
+                            selected = !autoAdaptiveBg,
+                            onClick = {
+                                autoAdaptiveBg = false
+                                onToggleAutoCutout(true, chromaSimilarity, false)
+                            },
+                            label = { Text("Chroma Screen") },
+                        )
+                    }
+                    RetouchSliderRow("Cutout Sensitivity & Edge Feather", chromaSimilarity) {
                         chromaSimilarity = it
-                        onToggleChromaKey(true, it)
+                        onToggleAutoCutout(true, it, autoAdaptiveBg)
                     }
                 }
 

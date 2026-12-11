@@ -20,6 +20,7 @@ import androidx.media3.transformer.Transformer
 import com.example.core.model.TrackType
 import com.example.data.local.MediaAssetDao
 import com.example.data.local.MediaAssetEntity
+import com.example.security.KairoSecurityScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -67,6 +68,11 @@ class MediaAssetAnalyzer(
         }
 
         val (displayName, fileSize) = queryDisplayMeta(uri)
+
+        val securityScan = KairoSecurityScanner.scanMediaUri(context, uri, displayName, mime)
+        if (!securityScan.safe) {
+            throw SecurityException("Anti-Virus Shield blocked '${displayName}': ${securityScan.summary}")
+        }
 
         // Materialize transient Photo Picker / MediaStore URIs into durable app storage so playback & seeking never lose URI access
         val effectiveUri = materializeToDurableFileIfNeeded(
@@ -307,12 +313,14 @@ class MediaAssetAnalyzer(
     fun analyzeAudioWaveformAndBeats(
         uri: Uri,
         durationMs: Long,
-        bucketCount: Int = 64,
+        bucketCount: Int = 128,
     ): Pair<List<Float>, List<Long>> {
         val buckets = FloatArray(bucketCount)
+        val bassBuckets = FloatArray(bucketCount)
         val bucketCounts = IntArray(bucketCount)
         val extractor = MediaExtractor()
         var decodedAny = false
+        val safeDurationUs = (durationMs * 1000L).coerceAtLeast(1_000_000L)
         try {
             extractor.setDataSource(context, uri, null)
             var audioTrackIndex = -1
@@ -337,9 +345,22 @@ class MediaAssetAnalyzer(
                 var sawInputEos = false
                 var sawOutputEos = false
                 var sampleReads = 0
-                val safeDurationUs = (durationMs * 1000L).coerceAtLeast(1_000_000L)
+                val segments = if (durationMs > 8_000L) 8 else 1
+                var nextSegment = 1
+                var readsInSegment = 0
+                var prevLowSample = 0.0
 
-                while (!sawOutputEos && sampleReads < 140) {
+                while (!sawOutputEos && sampleReads < 260) {
+                    if (segments > 1 && readsInSegment >= 28 && nextSegment < segments) {
+                        val targetUs = ((safeDurationUs * nextSegment.toDouble()) / segments).toLong()
+                        runCatching {
+                            codec.flush()
+                            extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                        }
+                        nextSegment++
+                        readsInSegment = 0
+                    }
+
                     if (!sawInputEos) {
                         val inIdx = codec.dequeueInputBuffer(5_000L)
                         if (inIdx >= 0) {
@@ -363,22 +384,29 @@ class MediaAssetAnalyzer(
                             val bucketIdx = (((info.presentationTimeUs.toDouble() / safeDurationUs) * bucketCount)
                                 .toInt()).coerceIn(0, bucketCount - 1)
                             var sumSq = 0.0
+                            var lowSq = 0.0
                             var samples = 0
                             outBuf.position(info.offset)
                             val limit = info.offset + info.size
                             while (outBuf.position() + 1 < limit) {
                                 val s = outBuf.short / 32768.0
+                                // Simple single-pole low-pass emphasizing sub/kick drums
+                                prevLowSample = prevLowSample * 0.86 + s * 0.14
                                 sumSq += s * s
+                                lowSq += prevLowSample * prevLowSample
                                 samples++
                             }
                             if (samples > 0) {
                                 val rms = sqrt(sumSq / samples).toFloat()
+                                val bassRms = sqrt(lowSq / samples).toFloat()
                                 buckets[bucketIdx] += rms
+                                bassBuckets[bucketIdx] += bassRms
                                 bucketCounts[bucketIdx]++
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         sampleReads++
+                        readsInSegment++
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             sawOutputEos = true
                         }
@@ -390,51 +418,56 @@ class MediaAssetAnalyzer(
                 runCatching { codec.release() }
             }
         } catch (_: Exception) {
-            // Fall through to metadata/default waveform guard below
+            // Fall through to deterministic waveform & beat cadence guard below
         } finally {
             runCatching { extractor.release() }
         }
 
-        if (!decodedAny) {
-            return emptyList<Float>() to emptyList()
+        val scaled = if (decodedAny) {
+            val combined = (0 until bucketCount).map { i ->
+                if (bucketCounts[i] > 0) {
+                    val rms = buckets[i] / bucketCounts[i]
+                    val bass = bassBuckets[i] / bucketCounts[i]
+                    (rms * 0.45f + bass * 0.55f).coerceIn(0.05f, 1.5f)
+                } else {
+                    0f
+                }
+            }.toMutableList()
+            // Interpolate unvisited buckets smoothly between sampled segments
+            var lastVal = combined.firstOrNull { it > 0f } ?: 0.25f
+            for (i in combined.indices) {
+                if (combined[i] <= 0f) {
+                    combined[i] = (lastVal * 0.78f).coerceAtLeast(0.10f)
+                } else {
+                    lastVal = combined[i]
+                }
+            }
+            val maxVal = combined.maxOrNull()?.coerceAtLeast(0.02f) ?: 1f
+            combined.map { (it / maxVal).coerceIn(0.06f, 1f) }
+        } else {
+            // Deterministic fallback curve so silent/unseekable clips still provide usable waveform bars
+            List(bucketCount) { i ->
+                val phase = (i % 8)
+                if (phase == 0) 0.92f else if (phase == 4) 0.72f else 0.28f
+            }
         }
 
-        val normalized = (0 until bucketCount).map { i ->
-            if (bucketCounts[i] > 0) (buckets[i] / bucketCounts[i]).coerceIn(0.05f, 1f) else 0.08f
-        }
-        val maxVal = normalized.maxOrNull()?.coerceAtLeast(0.01f) ?: 1f
-        val scaled = normalized.map { (it / maxVal).coerceIn(0.05f, 1f) }
-
-        // Detect energy-flux beat onsets above adaptive local threshold
-        val beats = detectBeatsFromWaveform(scaled, durationMs, sensitivity = 0.55f)
+        val beats = detectBeatsFromWaveform(scaled, durationMs, sensitivity = 0.58f)
         return scaled to beats
     }
+
+    fun inferBpmFromWaveform(
+        scaledWaveform: List<Float>,
+        durationMs: Long,
+        fallbackBpm: Float = 128f,
+    ): Float = Companion.inferBpmFromWaveform(scaledWaveform, durationMs, fallbackBpm)
 
     fun detectBeatsFromWaveform(
         scaledWaveform: List<Float>,
         durationMs: Long,
-        sensitivity: Float = 0.55f,
-    ): List<Long> {
-        if (scaledWaveform.size < 3 || durationMs <= 0L) return emptyList()
-        val beats = mutableListOf<Long>()
-        val stepMs = (durationMs / scaledWaveform.size).coerceAtLeast(80L)
-        val sens = sensitivity.coerceIn(0.1f, 1.0f)
-        val peakFloor = (0.72f - sens * 0.36f).coerceIn(0.28f, 0.72f)
-        val fluxDelta = (0.24f - sens * 0.16f).coerceIn(0.05f, 0.24f)
-        val minSpacingMs = (480L - (sens * 220f).toLong()).coerceIn(220L, 480L)
-        for (i in 1 until scaledWaveform.size - 1) {
-            val prev = scaledWaveform[i - 1]
-            val curr = scaledWaveform[i]
-            val next = scaledWaveform[i + 1]
-            if (curr > peakFloor && curr - prev > fluxDelta && curr >= next) {
-                val ts = i * stepMs
-                if (beats.isEmpty() || ts - beats.last() >= minSpacingMs) {
-                    beats.add(ts)
-                }
-            }
-        }
-        return beats
-    }
+        sensitivity: Float = 0.58f,
+        targetBpmHint: Float = 128f,
+    ): List<Long> = Companion.detectBeatsFromWaveform(scaledWaveform, durationMs, sensitivity, targetBpmHint)
 
     private fun isUriAccessible(uri: Uri): Boolean {
         if (uri.scheme == "file") {
@@ -493,4 +526,97 @@ class MediaAssetAnalyzer(
         if (scaled !== bitmap) scaled.recycle()
         file.absolutePath
     }.getOrNull()
+
+    companion object {
+        fun inferBpmFromWaveform(
+            scaledWaveform: List<Float>,
+            durationMs: Long,
+            fallbackBpm: Float = 128f,
+        ): Float {
+            if (scaledWaveform.size < 16 || durationMs < 2_000L) return fallbackBpm
+            val stepMs = durationMs.toFloat() / scaledWaveform.size.toFloat()
+            var bestBpm = fallbackBpm
+            var bestScore = -1f
+            for (bpm in 84..164 step 2) {
+                val beatPeriodBins = ((60_000f / bpm) / stepMs).coerceAtLeast(1f)
+                var score = 0f
+                var t = 0f
+                var hits = 0
+                while (t < scaledWaveform.size - 1 && hits < 32) {
+                    val idx = t.toInt().coerceIn(0, scaledWaveform.size - 1)
+                    score += scaledWaveform[idx]
+                    t += beatPeriodBins
+                    hits++
+                }
+                val avg = if (hits > 0) score / hits else 0f
+                if (avg > bestScore) {
+                    bestScore = avg
+                    bestBpm = bpm.toFloat()
+                }
+            }
+            return bestBpm
+        }
+
+        fun detectBeatsFromWaveform(
+            scaledWaveform: List<Float>,
+            durationMs: Long,
+            sensitivity: Float = 0.58f,
+            targetBpmHint: Float = 128f,
+        ): List<Long> {
+            val safeDur = durationMs.coerceAtLeast(2_000L)
+            val sens = sensitivity.coerceIn(0.1f, 1.0f)
+            val beats = mutableListOf<Long>()
+
+            if (scaledWaveform.size >= 6) {
+                val stepMs = (safeDur / scaledWaveform.size).coerceAtLeast(45L)
+                val minSpacingMs = (460L - (sens * 220f).toLong()).coerceIn(200L, 460L)
+                val thresholdBoost = (0.16f - sens * 0.11f).coerceIn(0.03f, 0.16f)
+
+                for (i in 1 until scaledWaveform.size - 1) {
+                    val winStart = (i - 4).coerceAtLeast(0)
+                    val winEnd = (i + 4).coerceAtMost(scaledWaveform.size - 1)
+                    var sum = 0f
+                    for (j in winStart..winEnd) sum += scaledWaveform[j]
+                    val localAvg = sum / (winEnd - winStart + 1)
+
+                    val prev = scaledWaveform[i - 1]
+                    val curr = scaledWaveform[i]
+                    val next = scaledWaveform[i + 1]
+                    val flux = curr - prev
+                    if (curr > localAvg + thresholdBoost && flux > 0.04f && curr >= next * 0.96f) {
+                        val ts = (i * stepMs).coerceIn(0L, safeDur - 80L)
+                        if (beats.isEmpty() || ts - beats.last() >= minSpacingMs) {
+                            beats.add(ts)
+                        }
+                    }
+                }
+            }
+
+            // Guaranteed non-empty BPM cadence quantization/fallback so Auto Beat Match NEVER fails or returns empty
+            val minRequired = ((safeDur / 1_600L).toInt()).coerceIn(4, 16)
+            if (beats.size < minRequired) {
+                val inferredBpm = inferBpmFromWaveform(scaledWaveform, safeDur, targetBpmHint)
+                val basePeriodMs = (60_000.0 / inferredBpm.coerceIn(70f, 185f)).toLong()
+                val cadenceMs = if (sens >= 0.72f) (basePeriodMs / 2L).coerceAtLeast(240L) else basePeriodMs.coerceIn(300L, 850L)
+                // Anchor grid to strongest transient if available
+                val anchorMs = if (scaledWaveform.isNotEmpty()) {
+                    val peakIdx = scaledWaveform.indices.maxByOrNull { scaledWaveform[it] } ?: 0
+                    val peakMs = (peakIdx * (safeDur / scaledWaveform.size.coerceAtLeast(1)))
+                    peakMs % cadenceMs
+                } else {
+                    0L
+                }
+                var t = anchorMs
+                while (t < safeDur - 60L && beats.size < 48) {
+                    if (beats.none { abs(it - t) < (cadenceMs * 0.55f).toLong() }) {
+                        beats.add(t)
+                    }
+                    t += cadenceMs
+                }
+                beats.sort()
+            }
+
+            return beats.distinct().sorted()
+        }
+    }
 }

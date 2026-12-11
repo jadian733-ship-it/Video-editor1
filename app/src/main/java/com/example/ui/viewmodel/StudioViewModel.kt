@@ -1385,36 +1385,60 @@ class StudioViewModel(
         return added
     }
 
-    fun detectAudioBeats(sensitivity: Float = 0.55f) {
+    fun detectAudioBeats(sensitivity: Float = 0.58f) {
         val doc = _uiState.value.document
-        val selectedAudio = doc.clips.firstOrNull {
-            it.id in _uiState.value.selectedClipIds && (it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO)
-        } ?: doc.clips.firstOrNull { it.mediaType == TrackType.AUDIO }
-            ?: doc.clips.firstOrNull()
+        viewModelScope.launch {
+            val selectedAudio = doc.clips.firstOrNull {
+                it.id in _uiState.value.selectedClipIds && (it.mediaType == TrackType.AUDIO || it.mediaType == TrackType.VIDEO)
+            } ?: doc.clips.firstOrNull { it.mediaType == TrackType.AUDIO }
+                ?: doc.clips.firstOrNull { it.mediaType == TrackType.VIDEO }
+                ?: doc.clips.firstOrNull()
 
-        val matchedAsset = selectedAudio?.mediaUri?.let { uri -> assets.value.firstOrNull { it.uriString == uri } }
-        val waveform = matchedAsset?.waveformJson?.let { raw ->
-            runCatching { json.decodeFromString<List<Float>>(raw) }.getOrNull()
-        }.orEmpty()
+            val targetDur = (selectedAudio?.durationMs ?: doc.totalDurationMs).coerceAtLeast(3_000L)
+            val matchedAsset = selectedAudio?.mediaUri?.let { uri -> assets.value.firstOrNull { it.uriString == uri } }
+            var waveform = matchedAsset?.waveformJson?.let { raw ->
+                runCatching { json.decodeFromString<List<Float>>(raw) }.getOrNull()
+            }.orEmpty()
 
-        val detected = if (waveform.size >= 4) {
+            if (waveform.size < 8 && selectedAudio?.mediaUri != null) {
+                val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    container.mediaAnalyzer.analyzeAudioWaveformAndBeats(
+                        uri = Uri.parse(selectedAudio.mediaUri),
+                        durationMs = targetDur,
+                    )
+                }
+                waveform = decoded.first
+                if (matchedAsset != null && waveform.isNotEmpty()) {
+                    container.database.mediaAssetDao().upsert(
+                        matchedAsset.copy(
+                            waveformJson = json.encodeToString(waveform),
+                            beatMarkersJson = json.encodeToString(decoded.second),
+                        )
+                    )
+                }
+            }
+
+            val inferredBpm = if (waveform.size >= 16) {
+                container.mediaAnalyzer.inferBpmFromWaveform(waveform, targetDur, doc.bpm)
+            } else {
+                doc.bpm.coerceIn(85f, 165f)
+            }
+
             val rawBeats = container.mediaAnalyzer.detectBeatsFromWaveform(
                 scaledWaveform = waveform,
-                durationMs = selectedAudio?.durationMs ?: doc.totalDurationMs,
+                durationMs = targetDur,
                 sensitivity = sensitivity,
+                targetBpmHint = inferredBpm,
             )
             val offset = selectedAudio?.startTimeMs ?: 0L
-            rawBeats.map { it + offset }
-        } else {
-            val stepMs = (60_000.0 / doc.bpm.coerceIn(60f, 220f)).toLong()
-                .let { base -> (base * (1.25f - sensitivity * 0.55f)).toLong().coerceIn(240L, 950L) }
-            val maxBeats = ((doc.totalDurationMs / stepMs).toInt()).coerceIn(4, 36)
-            (0 until maxBeats).map { it * stepMs }
-        }
+            val shifted = rawBeats.map { (it + offset).coerceIn(0L, doc.totalDurationMs.coerceAtLeast(targetDur)) }.distinct().sorted()
 
-        val next = TimelineEngine.replaceBeatMarkers(doc, detected)
-        commitDocument(next, rebuildMedia = false, actionLabel = "Auto Beat Match")
-        _uiState.value = _uiState.value.copy(statusNotice = "Detected ${detected.size} beat points across timeline")
+            val updatedDoc = TimelineEngine.replaceBeatMarkers(doc.copy(bpm = inferredBpm), shifted)
+            commitDocument(updatedDoc, rebuildMedia = false, actionLabel = "Auto Beat Match (${inferredBpm.toInt()} BPM)")
+            _uiState.value = _uiState.value.copy(
+                statusNotice = "Detected ${shifted.size} beats (${inferredBpm.toInt()} BPM)",
+            )
+        }
     }
 
     fun clearAllBeatMarkers() {
@@ -1479,16 +1503,32 @@ class StudioViewModel(
         _uiState.value = _uiState.value.copy(statusNotice = "Applied Retouch, Clarity & Stabilization to ${clip.title}")
     }
 
-    fun toggleChromaKeyCutout(enabled: Boolean, similarity: Float = 0.62f) {
-        val clip = _uiState.value.primarySelectedClip ?: return
+    fun toggleAutoRemoveBackground(enabled: Boolean, strength: Float = 0.62f, autoAdaptive: Boolean = true) {
+        val clip = _uiState.value.primarySelectedClip
+            ?: _uiState.value.document.clips.firstOrNull { it.mediaType == TrackType.VIDEO || it.mediaType == TrackType.IMAGE || it.mediaType == TrackType.OVERLAY }
+            ?: return
         if (enabled) {
-            addOrUpdateEffect(EffectNode(type = EffectType.CHROMA_KEY, intensity = 0.85f, paramA = similarity.coerceIn(0.1f, 0.95f), paramB = 0.35f))
-            _uiState.value = _uiState.value.copy(statusNotice = "Chroma Key cutout enabled on ${clip.title}")
+            selectClip(clip.id)
+            addOrUpdateEffect(
+                EffectNode(
+                    type = EffectType.CHROMA_KEY,
+                    intensity = 0.92f,
+                    paramA = strength.coerceIn(0.1f, 0.95f),
+                    paramB = if (autoAdaptive) 0.78f else 0.30f,
+                ),
+            )
+            _uiState.value = _uiState.value.copy(
+                statusNotice = if (autoAdaptive) "Auto Remove Background enabled on ${clip.title}" else "Chroma Key cutout enabled on ${clip.title}",
+            )
         } else {
             val chromaId = clip.effects.firstOrNull { it.type == EffectType.CHROMA_KEY }?.id ?: return
             removeEffect(chromaId)
-            _uiState.value = _uiState.value.copy(statusNotice = "Removed Chroma Key cutout")
+            _uiState.value = _uiState.value.copy(statusNotice = "Background cutout removed")
         }
+    }
+
+    fun toggleChromaKeyCutout(enabled: Boolean, similarity: Float = 0.62f) {
+        toggleAutoRemoveBackground(enabled = enabled, strength = similarity, autoAdaptive = true)
     }
 
     fun updateCanvasBackground(styleName: String, colorHex: Long) {

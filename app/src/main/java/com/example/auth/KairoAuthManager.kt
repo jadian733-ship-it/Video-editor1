@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+import com.example.security.KairoEncryptedVault
+
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         trySend(firebaseAuth.currentUser)
@@ -34,8 +36,12 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 class KairoAuthManager(
-    private val auth: FirebaseAuth? = null,
+    private val authProvider: () -> FirebaseAuth? = { null },
+    private val encryptedVault: KairoEncryptedVault? = null,
 ) {
+    private val auth: FirebaseAuth?
+        get() = authProvider()
+
     fun currentUser(): FirebaseUser? = auth?.currentUser
 
     fun observeUser(): Flow<FirebaseUser?> = auth?.authStateFlow() ?: flowOf(null)
@@ -94,12 +100,12 @@ class KairoAuthManager(
     ) {
         val firebaseAuth = auth
         if (firebaseAuth == null) {
-            onError("Cloud sign-in is unavailable in this build (Firebase config not bundled).")
+            onError("Cloud sign-in needs Firebase config. Go to Settings -> Runtime Env Vars to enter your Firebase API Key, App ID, Project ID & Web Client ID.")
             return
         }
         val clientId = resolveWebClientId(activityContext)
         if (clientId.isNullOrBlank()) {
-            onError("Google Sign-In client ID missing from configuration.")
+            onError("Google Web Client ID missing. Paste GOOGLE_WEB_CLIENT_ID in Settings -> Runtime Env Vars.")
             return
         }
         val (credentialManager, request) = runCatching {
@@ -176,12 +182,15 @@ class KairoAuthManager(
         }
     }
 
-    private fun resolveWebClientId(context: Context): String? = runCatching {
-        val resId = context.resources.getIdentifier(
-            "default_web_client_id",
-            "string",
-            context.packageName,
-        )
-        if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
-    }.getOrNull()
+    fun resolveWebClientId(context: Context): String? {
+        encryptedVault?.getRuntimeWebClientId()?.let { return it }
+        return runCatching {
+            val resId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName,
+            )
+            if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+    }
 }
