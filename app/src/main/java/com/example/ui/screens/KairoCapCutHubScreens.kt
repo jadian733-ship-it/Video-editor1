@@ -53,7 +53,6 @@ import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -66,7 +65,9 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
@@ -201,7 +202,7 @@ fun CapCutHomeScreen(
     onOpenLegal: () -> Unit = {},
     onOpenTutorials: () -> Unit = {},
     onOpenForYou: () -> Unit = {},
-    onOpenChaosZone: () -> Unit = {},
+    onOpenAiAndVault: () -> Unit = {},
     onOpenQuickMenu: () -> Unit = {},
     onImportRemixCode: (String) -> Unit = {},
 ) {
@@ -724,7 +725,7 @@ fun CapCutHomeScreen(
             }
         }
 
-        // 2b. Easy 1-Tap Vibrant Shortcuts: For You (Pink) | Chaos Zone (Green) | 1,000+ FX (Purple) | All Pages (Blue)
+        // 2b. Easy 1-Tap Vibrant Shortcuts: For You (Pink) | AI & Vault (Green) | 1,000+ FX (Purple) | All Pages (Blue)
         item {
             Spacer(Modifier.height(10.dp))
             Row(
@@ -742,11 +743,11 @@ fun CapCutHomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 HomeQuickTile(
-                    label = "Chaos Zone",
-                    icon = Icons.Rounded.Casino,
+                    label = "AI & Vault",
+                    icon = Icons.Rounded.Key,
                     accent = KairoNeonGreen,
-                    onClick = onOpenChaosZone,
-                    tag = "home_quick_chaos",
+                    onClick = onOpenAiAndVault,
+                    tag = "home_quick_ai_vault",
                     modifier = Modifier.weight(1f),
                 )
                 HomeQuickTile(
@@ -1426,7 +1427,7 @@ fun KairoLabScreen(
     onOpenEffectsCatalog: () -> Unit,
     onOpenStudioWithEffect: (EffectType) -> Unit,
     onOpenStudioWorkspace: (StudioWorkspace) -> Unit,
-    onOpenChaosZone: () -> Unit = {},
+    onOpenAiAndVault: () -> Unit = {},
     onOpenForYou: () -> Unit = {},
 ) {
     val kairoColors = LocalKairoColors.current
@@ -1451,16 +1452,16 @@ fun KairoLabScreen(
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    onClick = onOpenChaosZone,
+                    onClick = onOpenAiAndVault,
                     shape = RoundedCornerShape(18.dp),
                     color = KairoNeonGreen.copy(alpha = 0.14f),
                     border = BorderStroke(1.2.dp, KairoNeonGreen.copy(alpha = 0.65f)),
-                    modifier = Modifier.weight(1f).testTag("lab_open_chaos_button"),
+                    modifier = Modifier.weight(1f).testTag("lab_open_ai_vault_button"),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        KairoMetricBadge("FUN & SOUNDS", accent = KairoNeonGreen, icon = Icons.Rounded.Casino)
-                        Text("Vibe & Chaos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Aura Tapper, Meme SFX & Roulette", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        KairoMetricBadge("AI & KEYS", accent = KairoNeonGreen, icon = Icons.Rounded.Key)
+                        Text("AI & .env Vault", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Puter.js, Any-AI Tokens & Backups", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Surface(
@@ -1471,9 +1472,9 @@ fun KairoLabScreen(
                     modifier = Modifier.weight(1f).testTag("lab_open_foryou_button"),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        KairoMetricBadge("SHORTS FEED", accent = KairoHotPink, icon = Icons.Rounded.SmartDisplay)
-                        Text("TikTok For You", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Search clips, like & follow creators", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        KairoMetricBadge("VIDEO FEED", accent = KairoHotPink, icon = Icons.Rounded.Link)
+                        Text("For You & Links", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Post edits, video embeds & links", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -1848,7 +1849,6 @@ fun MeHubScreen(
     updaterState: UpdaterUiState,
     followersCount: Int = 0,
     followingCount: Int = 0,
-    auraScore: Int = 950,
     onOpenProfile: () -> Unit,
     onOpenCommunity: () -> Unit,
     onOpenTeams: () -> Unit,
@@ -1856,12 +1856,12 @@ fun MeHubScreen(
     onOpenNotifications: () -> Unit,
     onOpenWhatsNew: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAiAndVault: () -> Unit = {},
     onOpenArtistMusic: () -> Unit = {},
     onOpenViralHub: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
     onOpenTutorials: () -> Unit = {},
     onOpenForYou: () -> Unit = {},
-    onOpenChaosZone: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val kairoColors = LocalKairoColors.current
@@ -1919,9 +1919,8 @@ fun MeHubScreen(
             ) {
                 KairoMetricBadge("$followersCount Followers", accent = KairoHotPink, icon = Icons.Rounded.Groups)
                 KairoMetricBadge("$followingCount Following", accent = KairoVibrantBlue, icon = Icons.Rounded.Person)
-                KairoMetricBadge("$auraScore Aura", accent = KairoNeonGreen, icon = Icons.Rounded.Bolt)
                 KairoMetricBadge("$projectCount Projects", accent = KairoVibrantPurple, icon = Icons.Rounded.FolderOpen)
-                KairoMetricBadge("$pluginCount Plugins", accent = KairoPureWhite, icon = Icons.Rounded.Extension)
+                KairoMetricBadge("$pluginCount Plugins", accent = KairoNeonGreen, icon = Icons.Rounded.Extension)
             }
         }
 
@@ -1933,22 +1932,22 @@ fun MeHubScreen(
             ) {
                 Column {
                     MeHubRow(
-                        "TikTok For You Video Feed",
-                        "Swipe edits, search #tags, follow creators & post clips",
+                        "For You Feed & Video Links",
+                        "Post your edits, embed YouTube/Vimeo/MP4 links & follow creators",
                         Icons.Rounded.SmartDisplay,
                         onOpenForYou,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow(
-                        "Vibe & Chaos Zone (Random Fun)",
-                        "Aura Beat Tapper game, Meme Soundboard & Edit Roulette",
-                        Icons.Rounded.Casino,
-                        onOpenChaosZone,
+                        "AI Models, .env Vault & Backups",
+                        "Puter.js, Any-AI tokens, runtime .env secrets, Anti-Virus & .kairobackup",
+                        Icons.Rounded.Key,
+                        onOpenAiAndVault,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow(
-                        "What's New & 1,000 Planned Features",
-                        "Release notes, speed updates & searchable 1,000-feature roadmap",
+                        "What's New, Updates & 1,000 Planned Features",
+                        "v${updaterState.installedVersion} • In-place APK updater & roadmap",
                         Icons.Rounded.AutoAwesome,
                         onOpenWhatsNew,
                     )
@@ -1982,8 +1981,8 @@ fun MeHubScreen(
                     MeHubRow("Notifications & Alerts", "Export alerts, comments & team updates", Icons.Rounded.Notifications, onOpenNotifications)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeHubRow(
-                        "Encrypted Vault, Anti-Virus & Updates",
-                        "v${updaterState.installedVersion} • Puter AI, Runtime Env Vars & .kairobackup",
+                        "App Settings & Defaults",
+                        "Theme, orientation, preview performance, export profile & privacy",
                         Icons.Rounded.Settings,
                         onOpenSettings,
                     )

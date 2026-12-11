@@ -33,10 +33,10 @@ data class KairoUserPreferences(
     val defaultFps: Int = 30,
     val defaultBitrateMbps: Float = 12f,
     val defaultCodec: ExportCodec = ExportCodec.H264,
-    val githubRepoOwner: String = "kairo-studio",
-    val githubRepoName: String = "kairo-android",
-    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
-    val autoCheckUpdates: Boolean = false,
+    val githubRepoOwner: String = "jadian733-ship-it",
+    val githubRepoName: String = "Video-editor1",
+    val updateChannel: UpdateChannel = UpdateChannel.BETA,
+    val autoCheckUpdates: Boolean = true,
     val lastViewedReleaseTag: String = "",
     val telemetryOptIn: Boolean = false,
     val localOnlyPrivacyLock: Boolean = false,
@@ -45,6 +45,7 @@ data class KairoUserPreferences(
     val notifyTeamReviews: Boolean = true,
     val pluginKillSwitchActive: Boolean = false,
     val hasSeenEditorTutorial: Boolean = false,
+    val hasSeenAuthWelcome: Boolean = false,
     val viralOutroEnabled: Boolean = true,
 )
 
@@ -73,10 +74,14 @@ class KairoPreferencesRepository(private val context: Context) {
         val NOTIFY_TEAM = booleanPreferencesKey("notify_team")
         val PLUGIN_KILL_SWITCH = booleanPreferencesKey("plugin_kill_switch")
         val SEEN_EDITOR_TUTORIAL = booleanPreferencesKey("seen_editor_tutorial")
+        val SEEN_AUTH_WELCOME = booleanPreferencesKey("seen_auth_welcome")
         val VIRAL_OUTRO_ENABLED = booleanPreferencesKey("viral_outro_enabled")
     }
 
     val preferences: Flow<KairoUserPreferences> = context.kairoDataStore.data.map { prefs ->
+        val rawOwner = prefs[Keys.GH_OWNER]
+        val rawRepo = prefs[Keys.GH_REPO]
+        val isLegacyPlaceholderRepo = rawOwner == "kairo-studio" && rawRepo == "kairo-android"
         KairoUserPreferences(
             themeMode = safeEnum(prefs[Keys.THEME_MODE], ThemeMode.SYSTEM),
             orientationPolicy = safeEnum(prefs[Keys.ORIENTATION_POLICY], OrientationPolicy.AUTO),
@@ -89,10 +94,10 @@ class KairoPreferencesRepository(private val context: Context) {
             defaultFps = prefs[Keys.DEFAULT_FPS] ?: 30,
             defaultBitrateMbps = prefs[Keys.DEFAULT_BITRATE] ?: 12f,
             defaultCodec = safeEnum(prefs[Keys.DEFAULT_CODEC], ExportCodec.H264),
-            githubRepoOwner = prefs[Keys.GH_OWNER] ?: "kairo-studio",
-            githubRepoName = prefs[Keys.GH_REPO] ?: "kairo-android",
-            updateChannel = safeEnum(prefs[Keys.UPDATE_CHANNEL], UpdateChannel.STABLE),
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: false,
+            githubRepoOwner = if (isLegacyPlaceholderRepo || rawOwner.isNullOrBlank()) "jadian733-ship-it" else rawOwner,
+            githubRepoName = if (isLegacyPlaceholderRepo || rawRepo.isNullOrBlank()) "Video-editor1" else rawRepo,
+            updateChannel = safeEnum(prefs[Keys.UPDATE_CHANNEL], UpdateChannel.BETA),
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             lastViewedReleaseTag = prefs[Keys.LAST_WHATS_NEW] ?: "",
             telemetryOptIn = prefs[Keys.TELEMETRY_OPT_IN] ?: false,
             localOnlyPrivacyLock = prefs[Keys.LOCAL_ONLY_LOCK] ?: false,
@@ -101,6 +106,7 @@ class KairoPreferencesRepository(private val context: Context) {
             notifyTeamReviews = prefs[Keys.NOTIFY_TEAM] ?: true,
             pluginKillSwitchActive = prefs[Keys.PLUGIN_KILL_SWITCH] ?: false,
             hasSeenEditorTutorial = prefs[Keys.SEEN_EDITOR_TUTORIAL] ?: false,
+            hasSeenAuthWelcome = prefs[Keys.SEEN_AUTH_WELCOME] ?: false,
             viralOutroEnabled = prefs[Keys.VIRAL_OUTRO_ENABLED] ?: true,
         )
     }
@@ -118,8 +124,8 @@ class KairoPreferencesRepository(private val context: Context) {
     suspend fun updateDefaultCodec(codec: ExportCodec) = editKey(Keys.DEFAULT_CODEC, codec.name)
     suspend fun updateGitHubRepo(owner: String, repo: String) {
         context.kairoDataStore.edit {
-            it[Keys.GH_OWNER] = owner.trim().ifBlank { "kairo-studio" }
-            it[Keys.GH_REPO] = repo.trim().ifBlank { "kairo-android" }
+            it[Keys.GH_OWNER] = owner.trim().ifBlank { "jadian733-ship-it" }
+            it[Keys.GH_REPO] = repo.trim().ifBlank { "Video-editor1" }
         }
     }
     suspend fun updateChannel(channel: UpdateChannel) = editKey(Keys.UPDATE_CHANNEL, channel.name)
@@ -132,6 +138,7 @@ class KairoPreferencesRepository(private val context: Context) {
     suspend fun updateNotifyTeam(enabled: Boolean) = editKey(Keys.NOTIFY_TEAM, enabled)
     suspend fun updatePluginKillSwitch(active: Boolean) = editKey(Keys.PLUGIN_KILL_SWITCH, active)
     suspend fun markEditorTutorialSeen(seen: Boolean = true) = editKey(Keys.SEEN_EDITOR_TUTORIAL, seen)
+    suspend fun markAuthWelcomeSeen(seen: Boolean = true) = editKey(Keys.SEEN_AUTH_WELCOME, seen)
     suspend fun updateViralOutroEnabled(enabled: Boolean) = editKey(Keys.VIRAL_OUTRO_ENABLED, enabled)
 
     suspend fun resetDefaults() {

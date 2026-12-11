@@ -685,4 +685,55 @@ class KairoCoreTests {
         assertEquals(1, followingOnly.size)
         assertEquals("@sakuga_kun14", followingOnly.first().creatorHandle)
     }
+
+    @Test
+    fun `video link parser detects embeds, direct streams, internal deep links, and blocks insecure http`() {
+        val kairoDeepLink = com.example.data.local.KairoVideoLinkParser.parse("kairo://video/post_abc_123")
+        assertTrue(kairoDeepLink.safe)
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.INTERNAL_KAIRO, kairoDeepLink.kind)
+        assertEquals("post_abc_123", kairoDeepLink.internalPostId)
+
+        val ytWatch = com.example.data.local.KairoVideoLinkParser.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertTrue(ytWatch.safe)
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.YOUTUBE, ytWatch.kind)
+        assertEquals("https://www.youtube.com/embed/dQw4w9WgXcQ?playsinline=1&rel=0", ytWatch.embedUrl)
+
+        val ytShort = com.example.data.local.KairoVideoLinkParser.parse("https://youtube.com/shorts/abcDEF12345")
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.YOUTUBE, ytShort.kind)
+        assertEquals("https://www.youtube.com/embed/abcDEF12345?playsinline=1&rel=0", ytShort.embedUrl)
+
+        val vimeo = com.example.data.local.KairoVideoLinkParser.parse("https://vimeo.com/76979871")
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.VIMEO, vimeo.kind)
+        assertEquals("https://player.vimeo.com/video/76979871", vimeo.embedUrl)
+
+        val tiktok = com.example.data.local.KairoVideoLinkParser.parse("https://www.tiktok.com/@creator/video/7321098765432109876")
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.TIKTOK, tiktok.kind)
+        assertEquals("https://www.tiktok.com/embed/v2/7321098765432109876", tiktok.embedUrl)
+
+        val streamable = com.example.data.local.KairoVideoLinkParser.parse("https://streamable.com/a1b2c3")
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.STREAMABLE, streamable.kind)
+        assertEquals("https://streamable.com/e/a1b2c3", streamable.embedUrl)
+
+        val directMp4 = com.example.data.local.KairoVideoLinkParser.parse("https://cdn.example.com/clips/drift.mp4")
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.DIRECT_VIDEO, directMp4.kind)
+        assertTrue(directMp4.isDirectStream)
+
+        val blockedHttp = com.example.data.local.KairoVideoLinkParser.parse("http://insecure.example.com/video.mp4")
+        assertFalse(blockedHttp.safe)
+        assertEquals(com.example.data.local.ParsedVideoLinkKind.INVALID, blockedHttp.kind)
+
+        val emptySnap = com.example.data.local.ShortsFeedSnapshot()
+        assertEquals(0, emptySnap.myFollowersCount)
+        assertTrue(emptySnap.posts.isEmpty())
+        assertTrue(emptySnap.creators.isEmpty())
+
+        val defaultPrefs = com.example.data.prefs.KairoUserPreferences()
+        assertEquals("jadian733-ship-it", defaultPrefs.githubRepoOwner)
+        assertEquals("Video-editor1", defaultPrefs.githubRepoName)
+        assertFalse(defaultPrefs.hasSeenAuthWelcome)
+        assertEquals(
+            "jadian733-ship-it" to "Video-editor1",
+            GitHubReleasesUpdater.parseGitHubRepoInput("https://github.com/jadian733-ship-it/Video-editor1"),
+        )
+    }
 }

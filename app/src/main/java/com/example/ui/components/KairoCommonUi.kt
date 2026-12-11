@@ -15,21 +15,32 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,9 +50,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,6 +72,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.ui.theme.KairoHotPink
+import com.example.ui.theme.KairoNeonGreen
+import com.example.ui.theme.KairoPureWhite
+import com.example.ui.theme.KairoVibrantBlue
+import com.example.ui.theme.KairoVibrantPurple
 import com.example.ui.theme.LocalKairoColors
 import java.util.Locale
 
@@ -284,6 +302,221 @@ fun GoogleSignInGateCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun KairoAuthWelcomeScreen(
+    onSignInClick: (onDone: () -> Unit, onErr: (String) -> Unit) -> Unit,
+    onSkipClick: () -> Unit,
+) {
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF090B12),
+                        Color(0xFF131026),
+                        Color(0xFF0A1420),
+                        Color(0xFF080A0F),
+                    ),
+                ),
+            )
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(KairoVibrantBlue, KairoVibrantPurple, KairoHotPink)),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = KairoPureWhite, modifier = Modifier.size(22.dp))
+                        }
+                        Text(
+                            text = "KAIRO",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KairoPureWhite,
+                        )
+                    }
+                    TextButton(
+                        onClick = onSkipClick,
+                        enabled = !isLoading,
+                        modifier = Modifier.testTag("welcome_skip_top_button"),
+                    ) {
+                        Text("Skip", color = Color(0xFFB7C0D1), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                KairoMetricBadge("WELCOME TO KAIRO STUDIO", accent = KairoNeonGreen, icon = Icons.Rounded.AutoAwesome)
+
+                Text(
+                    text = "Sign in to sync your edits & creator profile",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = KairoPureWhite,
+                )
+                Text(
+                    text = "Use your Google account for real cloud project backups, creator followers, comments, and templates — or skip to start editing offline right away.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFC4CCD9),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF121622),
+                    border = BorderStroke(1.dp, Color(0xFF252D42)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        WelcomeFeatureRow(
+                            icon = Icons.Rounded.CloudSync,
+                            accent = KairoVibrantBlue,
+                            title = "Cloud Backups & Cross-Device Sync",
+                            subtitle = "Save timeline JSON, templates & teams with your Google account",
+                        )
+                        WelcomeFeatureRow(
+                            icon = Icons.Rounded.SmartDisplay,
+                            accent = KairoHotPink,
+                            title = "For You Feed, Followers & Links",
+                            subtitle = "Publish clips, share kairo:// video links & embed YouTube/MP4",
+                        )
+                        WelcomeFeatureRow(
+                            icon = Icons.Rounded.ContentCut,
+                            accent = KairoNeonGreen,
+                            title = "Full Editor Works Offline Too",
+                            subtitle = "Skip anytime — 50+ shaders, beat markers & exports stay unlocked",
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                errorMessage?.let { msg ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = KairoHotPink.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, KairoHotPink.copy(alpha = 0.6f)),
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KairoPureWhite,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        isLoading = true
+                        errorMessage = null
+                        onSignInClick(
+                            { isLoading = false },
+                            { err ->
+                                isLoading = false
+                                errorMessage = err
+                            },
+                        )
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KairoPureWhite,
+                        contentColor = Color(0xFF0A0C12),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("welcome_google_sign_in_button"),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = Color(0xFF0A0C12),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("Connecting Google Account...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp), tint = KairoVibrantPurple)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign in with Google", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onSkipClick,
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2E384F)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("welcome_skip_sign_in_button"),
+                ) {
+                    Text("Skip for now — Edit Offline", color = KairoPureWhite, fontWeight = FontWeight.SemiBold)
+                }
+
+                Text(
+                    text = "You can always sign in or switch accounts anytime from the Me tab.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF8C97AB),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeFeatureRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = KairoPureWhite, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9B3C5))
         }
     }
 }

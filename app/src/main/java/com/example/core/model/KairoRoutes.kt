@@ -67,8 +67,8 @@ sealed interface KairoRoute {
     data object ViralHub : KairoRoute
 
     @Serializable
-    data object ShortsFeed : KairoRoute
+    data class ShortsFeed(val initialPostId: String? = null) : KairoRoute
 
     @Serializable
-    data object ChaosZone : KairoRoute
+    data object AiAndVault : KairoRoute
 }

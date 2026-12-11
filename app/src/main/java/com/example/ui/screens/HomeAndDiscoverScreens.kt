@@ -99,6 +99,7 @@ import com.example.ui.theme.LocalKairoColors
 import com.example.updates.KairoPlannedFeaturesCatalog
 import com.example.updates.PlannedFeatureCategory
 import com.example.updates.PlannedFeatureStage
+import com.example.updates.UpdaterUiState
 import com.example.updates.WhatsNewEntry
 
 @Composable
@@ -742,6 +743,18 @@ fun DiscoverScreen(
 fun WhatsNewScreen(
     entries: List<WhatsNewEntry>,
     lastViewedTag: String,
+    updaterState: UpdaterUiState = UpdaterUiState(),
+    githubRepoOwner: String = "",
+    githubRepoName: String = "",
+    updateChannel: com.example.core.model.UpdateChannel = com.example.core.model.UpdateChannel.STABLE,
+    autoCheckUpdates: Boolean = false,
+    onSetGitHubRepoInput: (String) -> Boolean = { false },
+    onSetUpdateChannel: (com.example.core.model.UpdateChannel) -> Unit = {},
+    onSetAutoCheckUpdates: (Boolean) -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onDownloadRelease: (com.example.updates.ReleaseItem) -> Unit = {},
+    onCancelReleaseDownload: () -> Unit = {},
+    onInstallVerifiedApk: () -> Unit = {},
     onMarkViewed: (String) -> Unit,
     onTryFeature: (String) -> Unit,
 ) {
@@ -754,6 +767,12 @@ fun WhatsNewScreen(
     var selectedPlannedCat by remember { mutableStateOf<PlannedFeatureCategory?>(null) }
     var plannedVisibleCount by remember { mutableIntStateOf(40) }
     var hypedFeatureIds by remember { mutableStateOf(setOf<String>()) }
+    var showUpdaterPanel by remember { mutableStateOf(false) }
+    var repoQuickInput by remember(githubRepoOwner, githubRepoName) {
+        val owner = githubRepoOwner.ifBlank { "jadian733-ship-it" }
+        val repo = githubRepoName.ifBlank { "Video-editor1" }
+        mutableStateOf("$owner/$repo")
+    }
 
     val activeEntry = entries.firstOrNull { it.versionTag == selectedVersionTag } ?: entries.firstOrNull()
     val sections = listOf("All", "Planned (1,000)", "New Features", "Patches", "Optimization", "Known Bugs", "Future")
@@ -793,13 +812,30 @@ fun WhatsNewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         KairoMetricBadge(
-                            "WHAT'S NEW • ${activeEntry?.versionTag ?: "LATEST"}",
+                            "WHAT'S NEW • v${updaterState.installedVersion}",
                             accent = KairoNeonGreen,
                             icon = Icons.Rounded.NewReleases,
                         )
-                        activeEntry?.let { entry ->
-                            if (entry.versionTag == lastViewedTag) {
-                                KairoMetricBadge("VIEWED", accent = KairoVibrantBlue)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                onClick = { showUpdaterPanel = !showUpdaterPanel },
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = KairoVibrantBlue.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, KairoVibrantBlue),
+                                modifier = Modifier.testTag("whats_new_toggle_updater"),
+                            ) {
+                                Text(
+                                    text = if (showUpdaterPanel) "Hide Updater" else "Check App Updates",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KairoPureWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                            activeEntry?.let { entry ->
+                                if (entry.versionTag == lastViewedTag) {
+                                    KairoMetricBadge("VIEWED", accent = KairoVibrantBlue)
+                                }
                             }
                         }
                     }
@@ -810,7 +846,7 @@ fun WhatsNewScreen(
                         color = KairoPureWhite,
                     )
                     Text(
-                        text = "Built with native Android optimization, transparent bug tracking & ${KairoPlannedFeaturesCatalog.totalCount} planned features always updated here.",
+                        text = "In-place APK updates (no uninstall needed), native Android optimization & ${KairoPlannedFeaturesCatalog.totalCount} planned features always updated here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFE5EAF2),
                     )
@@ -849,6 +885,85 @@ fun WhatsNewScreen(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text("Velvet & Midnight", color = KairoPureWhite)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showUpdaterPanel) {
+            item {
+                KairoSectionCard(
+                    title = "In-Place APK Updater & GitHub Releases",
+                    subtitle = "Update over your existing install without losing any projects or keys",
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = repoQuickInput,
+                            onValueChange = { repoQuickInput = it },
+                            label = { Text("GitHub owner/repo or URL") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                onSetGitHubRepoInput(repoQuickInput)
+                                onCheckUpdates()
+                            },
+                            enabled = !updaterState.isChecking,
+                        ) {
+                            Text(if (updaterState.isChecking) "..." else "Check")
+                        }
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.example.core.model.UpdateChannel.entries.forEach { ch ->
+                            FilterChip(selected = updateChannel == ch, onClick = { onSetUpdateChannel(ch) }, label = { Text(ch.label) })
+                        }
+                        FilterChip(selected = autoCheckUpdates, onClick = { onSetAutoCheckUpdates(!autoCheckUpdates) }, label = { Text("Auto-Check") })
+                    }
+                    updaterState.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = KairoHotPink) }
+                    updaterState.verificationStatus?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (updaterState.certificateMatches) KairoNeonGreen else Color(0xFFFACC15),
+                        )
+                    }
+                    updaterState.downloadProgress?.let { pct ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.LinearProgressIndicator(progress = { (pct / 100f).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onCancelReleaseDownload) { Text("Cancel") }
+                        }
+                    }
+                    if (updaterState.verifiedApkFile != null) {
+                        Button(onClick = onInstallVerifiedApk, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = if (updaterState.certificateMatches) {
+                                    "Install Update APK (Keep All Data)"
+                                } else {
+                                    "Install Downloaded APK (Backup Saved)"
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    updaterState.releases.take(3).forEach { rel ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF191F2C))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${rel.tag} (${rel.channel.label})", style = MaterialTheme.typography.titleSmall, color = KairoPureWhite)
+                                Text(rel.title, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD1D5DB))
+                            }
+                            if (rel.apkAssetUrl != null) {
+                                OutlinedButton(onClick = { onDownloadRelease(rel) }) { Text("Get APK") }
+                            }
                         }
                     }
                 }

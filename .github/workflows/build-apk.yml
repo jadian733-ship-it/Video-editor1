@@ -126,7 +126,7 @@ jobs:
           body: |
             Automated KAIRO Android build from commit `${{ github.sha }}`.
 
-            Download & install `KAIRO-v1.0.${{ github.run_number }}-debug.apk` directly on Android, or pull updates from **Settings → GitHub Releases Updater** inside KAIRO.
+            Download & install `KAIRO-v1.0.${{ github.run_number }}-debug.apk` directly on Android, or pull updates from **What's New → Check App Updates** inside KAIRO (`jadian733-ship-it/Video-editor1`).
 
             SHA-256: ${{ steps.package.outputs.sha256 }}
           files: dist/*

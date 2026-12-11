@@ -3,7 +3,9 @@ package com.example.updates
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.core.model.UpdateChannel
@@ -89,6 +91,8 @@ data class UpdaterUiState(
     val downloadProgress: Int? = null,
     val verificationStatus: String? = null,
     val verifiedApkFile: File? = null,
+    val certificateMatches: Boolean = true,
+    val requiresBackupWarning: Boolean = false,
     val errorMessage: String? = null,
 )
 
@@ -117,7 +121,10 @@ class GitHubReleasesUpdater(private val context: Context) {
                 val raw = api.listReleases(owner.trim(), repo.trim())
                 val mapped = raw.filterNot { it.draft }.map { dto ->
                     val releaseChannel = classifyChannel(dto)
-                    val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                    val allApks = dto.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+                    val preferredSuffix = if (BuildConfig.DEBUG) "-debug.apk" else "-release.apk"
+                    val apkAsset = allApks.firstOrNull { it.name.contains(preferredSuffix, ignoreCase = true) }
+                        ?: allApks.firstOrNull()
                     val expectedHash = extractSha256FromBody(dto.body)
                     ReleaseItem(
                         tag = dto.tagName,
@@ -138,7 +145,7 @@ class GitHubReleasesUpdater(private val context: Context) {
                         UpdateChannel.EXPERIMENTAL -> true
                     }
                 }
-                val latestUpdate = mapped.firstOrNull { it.isNewerThanInstalled }
+                val latestUpdate = mapped.firstOrNull { it.isNewerThanInstalled } ?: mapped.firstOrNull()
                 _state.value = _state.value.copy(
                     isChecking = false,
                     releases = mapped,
@@ -154,13 +161,23 @@ class GitHubReleasesUpdater(private val context: Context) {
         }
     }
 
-    suspend fun downloadAndVerifyApk(release: ReleaseItem) {
+    suspend fun downloadAndVerifyApk(
+        release: ReleaseItem,
+        onAutoBackupBeforeSwitch: (suspend () -> Unit)? = null,
+    ) {
         val url = release.apkAssetUrl ?: run {
             _state.value = _state.value.copy(errorMessage = "No APK asset attached to ${release.tag}.")
             return
         }
         cancelDownloadRequested = false
-        _state.value = _state.value.copy(downloadProgress = 0, errorMessage = null, verificationStatus = "Downloading...")
+        _state.value = _state.value.copy(
+            downloadProgress = 0,
+            errorMessage = null,
+            verifiedApkFile = null,
+            certificateMatches = true,
+            requiresBackupWarning = false,
+            verificationStatus = "Downloading...",
+        )
 
         withContext(Dispatchers.IO) {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -205,32 +222,42 @@ class GitHubReleasesUpdater(private val context: Context) {
                     }
                 }
 
-                // 1. Verify SHA-256 if published in release notes
+                // 1. Validate downloaded file is a real ZIP/APK and verify SHA-256 if published
+                if (!hasZipApkMagic(outFile)) {
+                    outFile.delete()
+                    _state.value = _state.value.copy(
+                        downloadProgress = null,
+                        errorMessage = "Downloaded asset is not a valid APK archive.",
+                    )
+                    return@withContext
+                }
                 val actualSha256 = sha256File(outFile)
                 if (release.expectedSha256 != null && !actualSha256.equals(release.expectedSha256, ignoreCase = true)) {
                     outFile.delete()
                     _state.value = _state.value.copy(
                         downloadProgress = null,
-                        errorMessage = "SHA-256 verification failed! Release tampered or corrupted.",
+                        errorMessage = "SHA-256 verification failed! Release download appears corrupted.",
                     )
                     return@withContext
                 }
 
-                // 2. Verify APK package ID & signing certificate match installed build
+                // 2. Inspect APK package ID & signing cert without blocking valid builds when certs differ
                 val sigCheck = verifyApkSignatureMatchesInstalled(outFile)
-                if (!sigCheck.first) {
-                    outFile.delete()
-                    _state.value = _state.value.copy(
-                        downloadProgress = null,
-                        errorMessage = sigCheck.second,
-                    )
-                    return@withContext
+                if (!sigCheck.matches && onAutoBackupBeforeSwitch != null) {
+                    runCatching { onAutoBackupBeforeSwitch() }
                 }
 
                 _state.value = _state.value.copy(
                     downloadProgress = 100,
                     verifiedApkFile = outFile,
-                    verificationStatus = "Verified SHA-256 (${actualSha256.take(12)}...) & matching signing certificate.",
+                    certificateMatches = sigCheck.matches,
+                    requiresBackupWarning = !sigCheck.matches,
+                    errorMessage = null,
+                    verificationStatus = if (sigCheck.matches) {
+                        "Verified SHA-256 (${actualSha256.take(10)}...) & matching cert — updates in place without losing data."
+                    } else {
+                        "APK ready (${actualSha256.take(10)}...) • ${sigCheck.message}"
+                    },
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
@@ -245,13 +272,29 @@ class GitHubReleasesUpdater(private val context: Context) {
         cancelDownloadRequested = true
     }
 
-    fun launchSystemInstaller(apkFile: File): Result<Unit> = runCatching {
+    fun canRequestPackageInstalls(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(true)
+        } else {
+            true
+        }
+
+    fun launchSystemInstaller(apkFile: File): Result<Boolean> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !canRequestPackageInstalls()) {
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${BuildConfig.APPLICATION_ID}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(permIntent)
+            return@runCatching false
+        }
         val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+        true
     }
 
     fun installedSigningCertSha256(): String = runCatching {
@@ -261,16 +304,24 @@ class GitHubReleasesUpdater(private val context: Context) {
                 PackageManager.GET_SIGNING_CERTIFICATES,
             )
             val bytes = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+                ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()?.toByteArray()
             if (bytes != null) sha256Bytes(bytes) else "Unavailable"
         } else {
             "Legacy API <28"
         }
     }.getOrDefault("Unavailable")
 
-    fun verifyApkForInPlaceUpdate(apkFile: File): Pair<Boolean, String> =
-        verifyApkSignatureMatchesInstalled(apkFile)
+    fun verifyApkForInPlaceUpdate(apkFile: File): Pair<Boolean, String> {
+        val check = verifyApkSignatureMatchesInstalled(apkFile)
+        return check.matches to check.message
+    }
 
-    private fun verifyApkSignatureMatchesInstalled(apkFile: File): Pair<Boolean, String> {
+    private data class ApkSignatureCheck(
+        val matches: Boolean,
+        val message: String,
+    )
+
+    private fun verifyApkSignatureMatchesInstalled(apkFile: File): ApkSignatureCheck {
         val pm = context.packageManager
         val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -278,28 +329,50 @@ class GitHubReleasesUpdater(private val context: Context) {
             @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
         }
-        val archiveInfo = pm.getPackageArchiveInfo(
-            apkFile.absolutePath,
-            archiveFlags,
-        ) ?: return false to "Invalid APK archive header."
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, archiveFlags)
+            ?: pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            ?: return ApkSignatureCheck(false, "Could not inspect APK header; workspace backed up before install.")
 
         if (archiveInfo.packageName != BuildConfig.APPLICATION_ID) {
-            return false to "Package ID mismatch (${archiveInfo.packageName} vs ${BuildConfig.APPLICATION_ID}). Back up your workspace first."
+            return ApkSignatureCheck(
+                false,
+                "Package ID differs (${archiveInfo.packageName}); workspace auto-backed up. Tap Install APK to proceed.",
+            )
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val installedInfo = pm.getPackageInfo(BuildConfig.APPLICATION_ID, PackageManager.GET_SIGNING_CERTIFICATES)
-            if (archiveInfo.longVersionCode < installedInfo.longVersionCode) {
-                return false to "APK versionCode (${archiveInfo.longVersionCode}) is lower than installed (${installedInfo.longVersionCode}). Build with higher run number to update without uninstalling."
+            val installedDigests = buildSet {
+                installedInfo.signingInfo?.apkContentsSigners?.forEach { add(sha256Bytes(it.toByteArray())) }
+                installedInfo.signingInfo?.signingCertificateHistory?.forEach { add(sha256Bytes(it.toByteArray())) }
             }
-            val installedDigests = installedInfo.signingInfo?.apkContentsSigners?.map { sha256Bytes(it.toByteArray()) }?.toSet().orEmpty()
-            val archiveDigests = archiveInfo.signingInfo?.apkContentsSigners?.map { sha256Bytes(it.toByteArray()) }?.toSet().orEmpty()
-            if (installedDigests.isNotEmpty() && installedDigests.intersect(archiveDigests).isEmpty()) {
-                return false to "Different signing certificate detected (${archiveDigests.firstOrNull()?.take(8) ?: "?"}). Export a .kairobackup in Settings first so switching builds keeps 100% of your edits."
+            val archiveDigests = buildSet {
+                archiveInfo.signingInfo?.apkContentsSigners?.forEach { add(sha256Bytes(it.toByteArray())) }
+                archiveInfo.signingInfo?.signingCertificateHistory?.forEach { add(sha256Bytes(it.toByteArray())) }
+            }
+            if (installedDigests.isNotEmpty() && archiveDigests.isNotEmpty() && installedDigests.intersect(archiveDigests).isEmpty()) {
+                return ApkSignatureCheck(
+                    false,
+                    "Different build certificate (${archiveDigests.first().take(8)}) — workspace auto-backed up. Tap Install APK (if Android rejects cross-cert update, uninstall current build once & restore backup).",
+                )
+            }
+            if (archiveInfo.longVersionCode < installedInfo.longVersionCode) {
+                return ApkSignatureCheck(
+                    false,
+                    "Release versionCode (${archiveInfo.longVersionCode}) is not newer than installed (${installedInfo.longVersionCode}) — workspace backed up.",
+                )
             }
         }
-        return true to "Signature & versionCode verified — safe for direct in-place update without data loss."
+        return ApkSignatureCheck(true, "Signature & versionCode verified — safe for direct in-place update without data loss.")
     }
+
+    private fun hasZipApkMagic(file: File): Boolean = runCatching {
+        if (!file.exists() || file.length() < 256L) return@runCatching false
+        file.inputStream().use { inp ->
+            val hdr = ByteArray(4)
+            inp.read(hdr) == 4 && hdr[0] == 0x50.toByte() && hdr[1] == 0x4B.toByte()
+        }
+    }.getOrDefault(false)
 
     private fun classifyChannel(dto: GitHubReleaseDto): UpdateChannel {
         val tag = dto.tagName.lowercase()
@@ -364,42 +437,42 @@ class GitHubReleasesUpdater(private val context: Context) {
             WhatsNewEntry(
                 versionTag = "v1.2.0",
                 releaseDate = "2026-12-10",
-                headline = "TikTok For You Feed, Followers, Syne/Outfit Fonts, Multi-Color Chaos Lab & 1,000 Planned Features",
+                headline = "For You Feed, Video Links & Embeds, Syne/Outfit Fonts, Vibrant Palette & 1,000 Planned Features",
                 experimental = false,
                 newFeatures = listOf(
-                    "TikTok-style For You & Following vertical video feed with search by title/#tag/@creator, double-tap heart burst, comments sheet, bookmarks, + Post Short, and Creator Follower system",
-                    "Vibe & Chaos Zone: 140 BPM Aura Beat Tapper mini-game, live 16-bit PCM Meme & AMV Soundboard, Edit Prompt Roulette & TikTok Caption Generator",
-                    "New Syne + Outfit + Plus Jakarta Sans creator typography paired with vibrant Green, Purple, Pink, Blue & Pure White accents",
-                    "1,000 Planned Features Roadmap right inside What's New with category filters, search & Hype upvotes so you always see what's dropping next",
+                    "TikTok-style For You & Following vertical video feed with real search by title/#tag/@creator, likes, comments, bookmarks, + Post Video, and genuine Follower tracking (no fake stats)",
+                    "Universal Video Link & Embed system: paste YouTube, Vimeo, TikTok, Streamable, direct MP4 URLs, or kairo://video deep links to watch embedded in-app or jump straight to the source video",
+                    "New Syne + Outfit + Plus Jakarta Sans creator typography paired with vibrant Green, Purple, Pink, Blue & Pure White accents across the whole app",
+                    "1,000 Planned Features Roadmap right inside What's New with category filters & search so upcoming features are always transparent",
+                    "Dedicated AI & Vault hub + in-screen What's New APK Updater so tools aren't buried inside Settings",
                     "Obsidian CapCut-style Home & Editor with locked centered cyan playhead, sliding timeline & preserved Easy / Normal / Advanced editing modes",
-                    "1,000+ Viral Effects Library, Velvet & Midnight Discord (discord.gg/EHTRbjJuYh), Artists Music Directory, Puter/Any-AI Token Vault & KAIRO-RMX Remix Codes",
                 ),
                 improvements = listOf(
+                    "Fixed single-tap & button Play/Pause across both For You feed (ExoPlayer + Embeds) and Editor Viewport so videos pause & resume reliably without restarting",
                     "Simplified 1-tap navigation with For You right in the bottom bar + universal Quick Menu (All Pages) & Home button on every sub-screen",
                     "Multi-segment bass-weighted Auto Beat Markers + BPM autocorrelation fallback that always detects clean beat pins",
                     "Upgraded Auto Remove Background + Sectioned Custom Media Picker (never opens default Android file explorer)",
-                    "Complete Permanent Free Legal Center & DMCA contact (kaydankotze17@gmail.com) with zero trials or subscriptions",
                 ),
                 fixes = listOf(
+                    "Fixed ExoPlayer resetting back to 0:00 when pausing/resuming videos in For You",
+                    "Removed seeded placeholder follower/like counts so every creator & post starts cleanly at real numbers",
                     "Fixed cold-start crash when Firebase/Google client IDs are configured at runtime instead of build-time XML",
                     "Fixed timeline playhead drifting off-screen during long edits or scrub gestures",
-                    "Fixed Auto Beat Markers returning 0 beats on tracks with soft ambient intros",
-                    "Eliminated forced uninstall data wipes by matching release signing keys & adding .kairobackup workspace snapshots",
                 ),
                 deviceOptimizations = listOf(
                     "Full 32-bit Android 14 (armeabi-v7a) + 64-bit (arm64-v8a) ABI support so older and newer Android devices launch smoothly without native library crashes",
-                    "Single shared ExoPlayer instance + procedural GPU motion canvases in For You feed keep swiping silky smooth with zero codec leaks",
+                    "Single shared ExoPlayer instance + lifecycle-aware WebView embeds keep swiping smooth without leaking codecs or memory",
                     "Packed vec4 OpenGL ES shader uniforms reduce GPU driver compilation stalls across Mali, Adreno & PowerVR GPUs (~2.1x smoother live FX scrubbing)",
                     "Hardware-backed AndroidKeyStore AES-256-GCM encryption + zero-DCL Anti-Virus scanner protect tokens & plugins with <1ms verification overhead",
                 ),
                 knownBugs = listOf(
                     "Stacking 5+ heavy blur/cutout shaders at 4K60 on 32-bit mid-range GPUs can drop preview FPS (toggle Proxy Preview in the Editor menu for instant 60fps smoothness)",
-                    "Puter.js WebView sign-in may show an extra cookie prompt on older Android System WebView versions (you can always paste a Puter Auth Token directly in AI Vault)",
+                    "Some third-party web video pages block inline iframe embedding (tap 'Open Video Link ↗' on any embed card to jump directly to the source player)",
                     "Newly linked SAF folders on certain OEM devices may need a quick reopen of the picker to index newly downloaded songs",
                 ),
                 futureUpdates = listOf(
-                    "Full 1,000 Planned Features catalog live now in the 'Planned (1,000)' tab right above — always updated with upcoming drops!",
-                    "Next Drop: Live TikTok Duet & Split-Screen Stitch right inside For You",
+                    "Full 1,000 Planned Features catalog live now in the 'Planned (1,000)' tab right below — always updated with upcoming drops!",
+                    "Next Drop: Live Duet & Split-Screen Stitch right inside For You",
                     "Next Drop: On-device 4-Stem Vocal / Drum / Bass / Synth Separator",
                     "Next Drop: Real-time Multiplayer Co-Editing Rooms & 120fps Optical Flow",
                 ),

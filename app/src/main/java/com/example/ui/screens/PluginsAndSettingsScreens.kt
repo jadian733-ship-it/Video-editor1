@@ -656,30 +656,10 @@ fun PluginsScreen(
 fun SettingsScreen(
     preferences: KairoUserPreferences,
     capabilities: DeviceCapabilitiesSnapshot,
-    updaterState: UpdaterUiState,
+    installedVersion: String = "1.2.0",
     auditLogs: List<AuditLogEntity> = emptyList(),
-    vaultSummary: VaultEnvSummary = VaultEnvSummary(),
-    appIntegrity: AppIntegritySnapshot = AppIntegritySnapshot(
-        packageName = "com.aistudio.kairo",
-        versionName = updaterState.installedVersion,
-        versionCode = 1L,
-        signingCertSha256 = "Verified",
-        supportedAbis = "armeabi-v7a, arm64-v8a",
-        hardwareKeystoreReady = true,
-        zeroDclSandboxActive = true,
-        lastScanStatus = "Active • Clean",
-    ),
-    backups: List<BackupFileSummary> = emptyList(),
-    maskedEnvPreview: (String) -> String = { "Not set" },
-    onOpenAiProviderConfig: () -> Unit = {},
-    onSaveEnvSecret: (String, String) -> Unit = { _, _ -> },
-    onImportEnvBlock: (String) -> Int = { 0 },
-    onRemoveEnvSecret: (String) -> Unit = {},
-    onCreateBackup: () -> Unit = {},
-    onRestoreBackup: (String) -> Unit = {},
-    onRestoreBackupFromText: (String) -> Unit = {},
-    onShareBackup: (BackupFileSummary) -> Unit = {},
-    onRefreshAppIntegrity: () -> Unit = {},
+    onOpenAiAndVault: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetOrientationPolicy: (OrientationPolicy) -> Unit,
@@ -692,14 +672,6 @@ fun SettingsScreen(
     onSetDefaultFps: (Int) -> Unit,
     onSetDefaultBitrate: (Float) -> Unit,
     onSetDefaultCodec: (ExportCodec) -> Unit,
-    onSetGitHubRepo: (String, String) -> Unit,
-    onSetGitHubRepoInput: (String) -> Boolean = { false },
-    onSetUpdateChannel: (UpdateChannel) -> Unit,
-    onSetAutoCheckUpdates: (Boolean) -> Unit,
-    onCheckUpdates: () -> Unit,
-    onDownloadRelease: (ReleaseItem) -> Unit,
-    onCancelReleaseDownload: () -> Unit,
-    onInstallVerifiedApk: () -> Unit,
     onSetTelemetryOptIn: (Boolean) -> Unit,
     onSetLocalOnlyLock: (Boolean) -> Unit,
     onSetNotifyExport: (Boolean) -> Unit,
@@ -709,29 +681,9 @@ fun SettingsScreen(
     onGenerateDiagnostics: (includePrivatePaths: Boolean) -> String,
 ) {
     val context = LocalContext.current
-    var repoOwner by remember(preferences.githubRepoOwner) { mutableStateOf(preferences.githubRepoOwner) }
-    var repoName by remember(preferences.githubRepoName) { mutableStateOf(preferences.githubRepoName) }
-    var repoQuickInput by remember(preferences.githubRepoOwner, preferences.githubRepoName) {
-        mutableStateOf(
-            if (preferences.githubRepoOwner.isNotBlank() && preferences.githubRepoName.isNotBlank()) {
-                "${preferences.githubRepoOwner}/${preferences.githubRepoName}"
-            } else {
-                ""
-            },
-        )
-    }
-    var repoInputError by remember { mutableStateOf<String?>(null) }
     var includePaths by remember { mutableStateOf(false) }
     var diagnosticsPreview by remember { mutableStateOf<String?>(null) }
     var showAuditDialog by remember { mutableStateOf(false) }
-
-    // Env Vault & Backup dialog states
-    var envKeyInput by remember { mutableStateOf(KairoEncryptedVault.KEY_GOOGLE_WEB_CLIENT_ID) }
-    var envValInput by remember { mutableStateOf("") }
-    var showBulkEnvDialog by remember { mutableStateOf(false) }
-    var bulkEnvText by remember { mutableStateOf("") }
-    var showPasteBackupDialog by remember { mutableStateOf(false) }
-    var pasteBackupJson by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -739,222 +691,47 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Settings, Security & Vault", style = MaterialTheme.typography.headlineMedium)
-            Text("Encrypted tokens, runtime .env sign-in vars, zero-loss backups, updater & legal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        // 1. Encrypted AI Providers & Puter.js Login
-        item {
-            KairoSectionCard(
-                title = "Encrypted AI Providers & Puter.js Login",
-                subtitle = "${vaultSummary.aiProviderMode.label} • AndroidKeyStore AES-256-GCM",
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "App preferences, timeline defaults & export profile • v$installedVersion",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KairoMetricBadge(
-                        if (vaultSummary.hasPuterToken) "Puter Connected (${vaultSummary.puterUsername.ifBlank { "Token" }})" else "Puter Ready",
-                        icon = Icons.Rounded.AutoAwesome,
-                    )
-                    KairoMetricBadge(
-                        if (vaultSummary.hasCustomAiKey) "Custom AI Token Set" else "No Custom Token",
-                        icon = Icons.Rounded.Key,
-                    )
-                }
-                Text(
-                    "Connect Puter.js (GPT / Claude / DeepSeek / Gemini) or ANY OpenAI / OpenRouter / Groq / Anthropic / Ollama endpoint using your encrypted auth token.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
-                    onClick = onOpenAiProviderConfig,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_open_ai_vault_button"),
-                ) {
-                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Configure Puter.js / Any AI Token")
-                }
-            }
-        }
-
-        // 2. Runtime Environment Variables Vault (.env)
-        item {
-            KairoSectionCard(
-                title = "Runtime Environment Variables Vault (.env)",
-                subtitle = "Hardware-encrypted runtime config so Google Sign-In & Firebase work without editing app files",
-            ) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        KairoEncryptedVault.KEY_GOOGLE_WEB_CLIENT_ID,
-                        KairoEncryptedVault.KEY_FIREBASE_API_KEY,
-                        KairoEncryptedVault.KEY_FIREBASE_APP_ID,
-                        KairoEncryptedVault.KEY_FIREBASE_PROJECT_ID,
-                    ).forEach { presetKey ->
-                        FilterChip(
-                            selected = envKeyInput == presetKey,
-                            onClick = { envKeyInput = presetKey },
-                            label = { Text(presetKey) },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = envKeyInput,
-                    onValueChange = { envKeyInput = it },
-                    label = { Text("Variable Name (e.g. GOOGLE_WEB_CLIENT_ID)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("env_key_input"),
-                )
-                OutlinedTextField(
-                    value = envValInput,
-                    onValueChange = { envValInput = it },
-                    label = { Text("Secret Value (Encrypted immediately)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("env_value_input"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            if (envKeyInput.isNotBlank() && envValInput.isNotBlank()) {
-                                onSaveEnvSecret(envKeyInput.trim(), envValInput.trim())
-                                envValInput = ""
-                            }
-                        },
-                        enabled = envKeyInput.isNotBlank() && envValInput.isNotBlank(),
-                        modifier = Modifier.weight(1f).testTag("save_env_secret_button"),
-                    ) {
-                        Text("Encrypt & Save")
-                    }
-                    OutlinedButton(
-                        onClick = { showBulkEnvDialog = true },
-                        modifier = Modifier.weight(1f).testTag("bulk_import_env_button"),
-                    ) {
-                        Text("Paste .env Block")
-                    }
-                }
-
-                if (vaultSummary.customEnvKeys.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Stored Encrypted Variables (${vaultSummary.customEnvKeys.size})", style = MaterialTheme.typography.labelLarge)
-                    vaultSummary.customEnvKeys.forEach { key ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(key, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                Text(maskedEnvPreview(key), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                            }
-                            IconButton(onClick = { onRemoveEnvSecret(key) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete $key")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Anti-Virus & App Integrity Shield
-        item {
-            KairoSectionCard(
-                title = "Anti-Virus & App Integrity Shield",
-                subtitle = appIntegrity.lastScanStatus,
-            ) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KairoMetricBadge("Zero-DCL Active", icon = Icons.Rounded.Shield, accent = LocalKairoColors.current.success)
-                    KairoMetricBadge(if (appIntegrity.hardwareKeystoreReady) "KeyStore AES-256" else "KeyStore Ready")
-                    KairoMetricBadge("ABIs: ${appIntegrity.supportedAbis}")
-                }
-                Text(
-                    "Pkg: ${appIntegrity.packageName} • v${appIntegrity.versionName} (${appIntegrity.versionCode})\nSigning Cert SHA-256: ${appIntegrity.signingCertSha256.take(24)}...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 OutlinedButton(
-                    onClick = onRefreshAppIntegrity,
-                    modifier = Modifier.fillMaxWidth().testTag("run_integrity_scan_button"),
+                    onClick = onOpenAiAndVault,
+                    modifier = Modifier.testTag("settings_shortcut_ai_vault"),
                 ) {
-                    Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Run Anti-Virus & Certificate Integrity Scan")
+                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("AI, .env & Backups")
                 }
-            }
-        }
-
-        // 4. Zero-Loss Updates & .kairobackup Vault
-        item {
-            KairoSectionCard(
-                title = "Update Without Uninstalling & Backups",
-                subtitle = "Matches signing cert + versionCode for in-place updates + portable .kairobackup files",
-            ) {
-                Text(
-                    "Installing newer APKs built with the same signing key & higher versionCode keeps all timelines, presets, artist tracks, and encrypted keys intact—no uninstall required. Back up anytime to Documents/KAIRO_Backups.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onCreateBackup,
-                        modifier = Modifier.weight(1f).testTag("create_kairo_backup_button"),
-                    ) {
-                        Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Create .kairobackup")
-                    }
-                    OutlinedButton(
-                        onClick = { showPasteBackupDialog = true },
-                        modifier = Modifier.weight(1f).testTag("import_backup_json_button"),
-                    ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Paste JSON")
-                    }
+                OutlinedButton(
+                    onClick = onOpenWhatsNew,
+                    modifier = Modifier.testTag("settings_shortcut_updates"),
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Updates & What's New")
                 }
-                backups.take(4).forEach { b ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(b.fileName, style = MaterialTheme.typography.labelLarge)
-                            Text("${b.projectCount} projects • ${b.sizeKb} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { onRestoreBackup(b.absolutePath) }) { Text("Restore") }
-                        IconButton(onClick = { onShareBackup(b) }) {
-                            Icon(Icons.Rounded.Share, contentDescription = "Share ${b.fileName}")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Legal, Privacy & Copyright Center
-        item {
-            KairoSectionCard(
-                title = "Legal, Privacy & Copyright",
-                subtitle = "Permanent Free Studio • Contact: kaydankotze17@gmail.com",
-            ) {
                 OutlinedButton(
                     onClick = onOpenLegal,
-                    modifier = Modifier.fillMaxWidth().testTag("open_legal_center_button"),
+                    modifier = Modifier.testTag("open_legal_center_button"),
                 ) {
-                    Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open Full Legal Center (ToS, Privacy, Artist License & DMCA)")
+                    Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Legal & DMCA")
                 }
             }
         }
 
         // Appearance & Orientation
         item {
-            KairoSectionCard(title = "Appearance & Layout Policy", subtitle = "Obsidian surfaces • Adaptive orientation & density") {
+            KairoSectionCard(title = "Appearance & Workspace Mode", subtitle = "Theme, screen orientation & editor density") {
                 Text("Theme", style = MaterialTheme.typography.labelLarge)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeMode.entries.forEach { mode ->
@@ -998,7 +775,7 @@ fun SettingsScreen(
 
         // Playback, Battery, Haptics & Autosave
         item {
-            KairoSectionCard(title = "Timeline Performance & Autosave") {
+            KairoSectionCard(title = "Playback Performance & Autosave") {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PreviewQualityTier.entries.forEach { tier ->
                         FilterChip(
@@ -1042,181 +819,18 @@ fun SettingsScreen(
             }
         }
 
-        // GitHub Releases Updater & Auto-Build CI
+        // Notifications, Privacy & Diagnostics
         item {
             KairoSectionCard(
-                title = "GitHub Releases Updater & APK CI",
-                subtitle = "Installed v${updaterState.installedVersion} • SHA-256 + Signing Cert Verified",
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(Icons.Rounded.Build, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                    Text(
-                        "Same-Keystore In-Place APK Updates: pushing commits builds a signed APK with matching keystore and higher versionCode so you can update directly without uninstalling.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = repoQuickInput,
-                        onValueChange = {
-                            repoQuickInput = it
-                            repoInputError = null
-                        },
-                        label = { Text("Paste GitHub URL or owner/repo") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("github_repo_quick_input"),
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            if (!onSetGitHubRepoInput(repoQuickInput)) {
-                                repoInputError = "Enter owner/repo or https://github.com/owner/repo"
-                            } else {
-                                repoInputError = null
-                            }
-                        },
-                        modifier = Modifier.testTag("apply_github_repo_input_button"),
-                    ) {
-                        Text("Apply")
-                    }
-                }
-                repoInputError?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.error)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = repoOwner,
-                        onValueChange = { repoOwner = it },
-                        label = { Text("Owner") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = repoName,
-                        onValueChange = { repoName = it },
-                        label = { Text("Repository") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    UpdateChannel.entries.forEach { ch ->
-                        FilterChip(selected = preferences.updateChannel == ch, onClick = { onSetUpdateChannel(ch) }, label = { Text(ch.label) })
-                    }
-                }
-                SettingsToggleRow("Auto-Check GitHub Releases on Startup", preferences.autoCheckUpdates, onSetAutoCheckUpdates)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onSetGitHubRepo(repoOwner, repoName) }) { Text("Save Repo") }
-                    Button(
-                        onClick = {
-                            onSetGitHubRepo(repoOwner, repoName)
-                            onCheckUpdates()
-                        },
-                        enabled = !updaterState.isChecking,
-                        modifier = Modifier.weight(1f).testTag("check_github_updates_button"),
-                    ) {
-                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (updaterState.isChecking) "Checking..." else "Check Updates")
-                    }
-                }
-                if (repoOwner.isNotBlank() && repoName.isNotBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val uri = Uri.parse("https://github.com/${repoOwner.trim()}/${repoName.trim()}/actions")
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            },
-                            modifier = Modifier.weight(1f).testTag("open_github_actions_button"),
-                        ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("GitHub Actions")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val uri = Uri.parse("https://github.com/${repoOwner.trim()}/${repoName.trim()}/releases")
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            },
-                            modifier = Modifier.weight(1f).testTag("open_github_releases_button"),
-                        ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Releases Page")
-                        }
-                    }
-                }
-
-                updaterState.errorMessage?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.warning)
-                }
-                updaterState.verificationStatus?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalKairoColors.current.success)
-                }
-                updaterState.downloadProgress?.let { pct ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinearProgressIndicator(progress = { (pct / 100f).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onCancelReleaseDownload) {
-                            Icon(Icons.Rounded.Cancel, contentDescription = "Cancel download", modifier = Modifier.size(16.dp))
-                            Text("Cancel")
-                        }
-                    }
-                }
-                if (updaterState.verifiedApkFile != null) {
-                    Button(onClick = onInstallVerifiedApk, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Open Android Package Installer (In-Place Update)")
-                    }
-                }
-
-                updaterState.releases.take(3).forEach { rel ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${rel.tag} (${rel.channel.label})", style = MaterialTheme.typography.titleSmall)
-                            Text(rel.title, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (rel.apkAssetUrl != null) {
-                            OutlinedButton(onClick = { onDownloadRelease(rel) }) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("APK")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Diagnostics & Privacy
-        item {
-            KairoSectionCard(
-                title = "Diagnostics & Privacy Safeguards",
+                title = "Notifications & Privacy",
                 subtitle = "${capabilities.deviceModel} • ${capabilities.androidVersion}",
             ) {
                 SettingsToggleRow("Privacy Local-Only Lock", preferences.localOnlyPrivacyLock, onSetLocalOnlyLock)
                 SettingsToggleRow("Opt-In Anonymized Telemetry", preferences.telemetryOptIn, onSetTelemetryOptIn)
-                SettingsToggleRow("Include Private Storage Paths in Bundle", includePaths, { includePaths = it })
                 SettingsToggleRow("Notify on Export Complete", preferences.notifyExportComplete, onSetNotifyExport)
                 SettingsToggleRow("Notify on Community Reactions", preferences.notifyCommunityActivity, onSetNotifyCommunity)
                 SettingsToggleRow("Notify on Team Reviews", preferences.notifyTeamReviews, onSetNotifyTeam)
+                SettingsToggleRow("Include Private Storage Paths in Diagnostics", includePaths, { includePaths = it })
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -1261,72 +875,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-
-    if (showBulkEnvDialog) {
-        AlertDialog(
-            onDismissRequest = { showBulkEnvDialog = false },
-            title = { Text("Import .env Block (Encrypted)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Paste KEY=VALUE lines (e.g. GOOGLE_WEB_CLIENT_ID=..., FIREBASE_API_KEY=..., PUTER_AUTH_TOKEN=...). Values are immediately encrypted via AndroidKeyStore.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(
-                        value = bulkEnvText,
-                        onValueChange = { bulkEnvText = it },
-                        label = { Text(".env contents") },
-                        minLines = 5,
-                        maxLines = 9,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onImportEnvBlock(bulkEnvText)
-                    bulkEnvText = ""
-                    showBulkEnvDialog = false
-                }) {
-                    Text("Encrypt & Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBulkEnvDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showPasteBackupDialog) {
-        AlertDialog(
-            onDismissRequest = { showPasteBackupDialog = false },
-            title = { Text("Restore .kairobackup JSON") },
-            text = {
-                OutlinedTextField(
-                    value = pasteBackupJson,
-                    onValueChange = { pasteBackupJson = it },
-                    label = { Text("Paste .kairobackup JSON payload") },
-                    minLines = 6,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (pasteBackupJson.isNotBlank()) {
-                        onRestoreBackupFromText(pasteBackupJson)
-                        pasteBackupJson = ""
-                        showPasteBackupDialog = false
-                    }
-                }) {
-                    Text("Scan & Restore")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPasteBackupDialog = false }) { Text("Cancel") }
-            },
-        )
     }
 
     diagnosticsPreview?.let { report ->

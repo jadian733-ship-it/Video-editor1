@@ -57,6 +57,9 @@ class MainViewModel(
     val preferences: StateFlow<KairoUserPreferences> = container.preferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), KairoUserPreferences())
 
+    private val _prefsLoaded = MutableStateFlow(false)
+    val prefsLoaded: StateFlow<Boolean> = _prefsLoaded.asStateFlow()
+
     val projects: StateFlow<List<ProjectEntity>> = container.localProjectRepository.observeProjects()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
@@ -113,6 +116,11 @@ class MainViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             runCatching { container.diagnosticsEngine.inspectCapabilities() }
                 .onSuccess { _capabilities.value = it }
+        }
+        viewModelScope.launch {
+            container.preferencesRepository.preferences.collect {
+                if (!_prefsLoaded.value) _prefsLoaded.value = true
+            }
         }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { container.localProjectRepository.ensureStarterPresetsSeeded() }
@@ -395,7 +403,13 @@ class MainViewModel(
 
     fun downloadReleaseApk(release: ReleaseItem) {
         viewModelScope.launch {
-            container.releasesUpdater.downloadAndVerifyApk(release)
+            container.releasesUpdater.downloadAndVerifyApk(
+                release = release,
+                onAutoBackupBeforeSwitch = {
+                    runCatching { container.workspaceBackupManager.createFullBackup("pre_update") }
+                    runCatching { _backups.value = container.workspaceBackupManager.listBackups() }
+                },
+            )
         }
     }
 
@@ -406,6 +420,11 @@ class MainViewModel(
     fun launchVerifiedUpdateInstaller() {
         val file = updaterState.value.verifiedApkFile ?: return
         container.releasesUpdater.launchSystemInstaller(file)
+            .onSuccess { launchedInstaller ->
+                if (!launchedInstaller) {
+                    _bannerMessage.value = "Allow KAIRO to install apps in Settings, then tap Install APK again."
+                }
+            }
             .onFailure { _bannerMessage.value = it.localizedMessage ?: "Could not launch system installer" }
     }
 
@@ -454,25 +473,50 @@ class MainViewModel(
             includeMediaPaths = includePrivatePaths,
         )
 
+    fun markAuthWelcomeSeen(seen: Boolean = true) {
+        viewModelScope.launch {
+            container.preferencesRepository.markAuthWelcomeSeen(seen)
+        }
+    }
+
     fun attemptAutoSignIn(context: Context) {
         container.authManager.attemptAutoSignIn(context, viewModelScope)
     }
 
-    fun signInWithGoogle(context: Context, onError: (String) -> Unit) {
+    fun signInWithGoogle(
+        context: Context,
+        onSuccess: () -> Unit = {},
+        onCancelled: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
         container.authManager.signInWithGoogle(
             activityContext = context,
             scope = viewModelScope,
             onSuccess = { user ->
                 viewModelScope.launch {
-                    container.cloudRepository.ensureProfileInitialized(
-                        displayName = user.displayName ?: "KAIRO Creator",
-                        email = user.email,
-                    )
+                    runCatching { container.preferencesRepository.markAuthWelcomeSeen(true) }
+                    val name = user.displayName ?: user.email?.substringBefore('@') ?: "KAIRO Creator"
+                    runCatching {
+                        container.cloudRepository.ensureProfileInitialized(
+                            displayName = name,
+                            email = user.email,
+                        )
+                    }
+                    runCatching {
+                        val safeHandle = "@${name.lowercase().replace(Regex("[^a-z0-9_]"), "").ifBlank { "creator" }}"
+                        container.shortsRepository.updateMyProfile(
+                            displayName = name,
+                            handle = safeHandle,
+                            bio = "Signed in with Google",
+                        )
+                    }
                     _bannerMessage.value = "Signed in as ${user.displayName ?: user.email}"
+                    onSuccess()
                 }
             },
             onCancelled = {
                 _bannerMessage.value = "Google Sign-In cancelled"
+                onCancelled()
             },
             onError = onError,
         )
@@ -700,7 +744,7 @@ class MainViewModel(
         }
     }
 
-    // --- TikTok-Style Shorts Feed, Follower System & Chaos/Aura ---
+    // --- Shorts Feed, Links/Embeds & Followers ---
 
     fun toggleShortLike(postId: String, forceLike: Boolean = false) {
         viewModelScope.launch {
@@ -717,7 +761,6 @@ class MainViewModel(
     fun shareShortPost(postId: String) {
         viewModelScope.launch {
             container.shortsRepository.incrementShare(postId)
-            _bannerMessage.value = "Share count updated & remix ready!"
         }
     }
 
@@ -738,7 +781,7 @@ class MainViewModel(
     fun toggleFollowCreator(handle: String) {
         viewModelScope.launch {
             val nowFollowing = container.shortsRepository.toggleFollowCreator(handle)
-            _bannerMessage.value = if (nowFollowing) "Following $handle (+25 Aura)" else "Unfollowed $handle"
+            _bannerMessage.value = if (nowFollowing) "Following $handle" else "Unfollowed $handle"
         }
     }
 
@@ -756,6 +799,7 @@ class MainViewModel(
         bpm: Int,
         tagsRaw: String,
         sourceUri: Uri?,
+        externalLinkUrl: String? = null,
         effectId: String = "fx_r34_phonk_zoom",
         shaderStyle: String = "PHONK_DRIFT",
         onDone: (ShortVideoPost) -> Unit = {},
@@ -768,20 +812,15 @@ class MainViewModel(
                 bpm = bpm,
                 tagsRaw = tagsRaw,
                 sourceUri = sourceUri,
+                externalLinkUrl = externalLinkUrl,
                 effectId = effectId,
                 shaderStyle = shaderStyle,
             ).onSuccess { post ->
-                _bannerMessage.value = "Posted '${post.title}' to For You feed! (+150 Aura)"
+                _bannerMessage.value = "Posted '${post.title}' to For You"
                 onDone(post)
             }.onFailure { err ->
-                _bannerMessage.value = err.localizedMessage ?: "Failed to post short"
+                _bannerMessage.value = err.localizedMessage ?: "Failed to post video"
             }
-        }
-    }
-
-    fun addAuraPoints(delta: Int, badge: String? = null, streakIncrement: Boolean = false) {
-        viewModelScope.launch {
-            container.shortsRepository.addAuraAndBadge(delta, badge, streakIncrement)
         }
     }
 }

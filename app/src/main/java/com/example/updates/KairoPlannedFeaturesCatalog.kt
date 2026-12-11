@@ -13,7 +13,7 @@ enum class PlannedFeatureCategory(
     TEXT_TYPO("Text & Captions", 0xFFFFFFFF),
     COLOUR("Colour & Scopes", 0xFF34D399),
     PERFORMANCE("32/64-Bit Speed & Export", 0xFF60A5FA),
-    CREATOR_FUN("Collabs, Plugins & Chaos", 0xFFC084FC),
+    CREATOR_FUN("Collabs, Plugins & Embeds", 0xFFC084FC),
 }
 
 enum class PlannedFeatureStage(val label: String) {
@@ -80,8 +80,8 @@ object KairoPlannedFeaturesCatalog {
             "Comment Video Replies" to "Reply directly to a follower comment with a brand-new 15s short.",
             "Follower-Only Collab Challenges" to "Launch weekend edit battles exclusive to your followers.",
             "Live Pinned Presets in Feed" to "Tap a comment pin to download the exact colour grade or shake.",
-            "Custom Feed Algorithm Sliders" to "Tune how much Phonk, AMV, Gaming, or Memes appear on For You.",
-            "Profile Highlight Playlists" to "Group your best TikTok cuts into pinned collections on your page.",
+            "Custom Feed Algorithm Sliders" to "Tune how much Phonk, AMV, Gaming, or Tutorials appear on For You.",
+            "Profile Highlight Playlists" to "Group your best short cuts into pinned collections on your page.",
             "Cross-Post Export Watermark Free" to "One-tap export formatted for TikTok, Reels & YouTube Shorts.",
         ),
         PlannedFeatureCategory.AMV_VELOCITY to listOf(
@@ -102,8 +102,8 @@ object KairoPlannedFeaturesCatalog {
             "Podcast & Mic Studio De-Reverb" to "Clean up bedroom phone recordings to crisp broadcast vocals.",
             "Pitch-Preserving Nightcore Slider" to "Speed up tracks 1.25x for AMVs or slow/reverb with crystal clarity.",
             "Sub-Harmonic 808 Enhancer" to "Boost deep bass weight safely without clipping mobile speakers.",
-            "Real-Time Auto-Tune Key Locker" to "Playful melodic pitch correction for meme songs and voiceovers.",
-            "Integrated SFX Pack Downloader" to "Browse free Anime, Car Exhaust, UI, and Meme sound packs.",
+            "Real-Time Auto-Tune Key Locker" to "Playful melodic pitch correction for songs and voiceovers.",
+            "Integrated SFX Pack Downloader" to "Browse free Anime, Car Exhaust, UI, and Whoosh sound packs.",
             "Stereo Haas Widener & Panning" to "Keyframe left/right headphone sweeps synced to car pass-bys.",
             "Vinyl Slow-Down End Effect" to "Natural platter spin-down stop at the end of any clip.",
             "True-Peak -14 LUFS Normalizer" to "Keep TikTok & Reels loudness consistent so platforms never crush audio.",
@@ -111,13 +111,13 @@ object KairoPlannedFeaturesCatalog {
         PlannedFeatureCategory.TEXT_TYPO to listOf(
             "3D Extruded Chrome Text Layers" to "Cast shadows and beveled shine onto bold Syne & Outfit titles.",
             "Phonetic Word-Pop TikTok Captions" to "Highlight each spoken word with bouncy pink/green pop animations.",
-            "Kinetic Typewriter + Terminal Cursor" to "Retro hacker terminal overlays using JetBrains Mono metrics.",
+            "Kinetic Typewriter + Terminal Cursor" to "Retro terminal overlays using JetBrains Mono metrics.",
             "Text-Along-Path Bezier Curves" to "Bend titles along circles, drift arcs, and wavy banners.",
             "Per-Character Randomize Jitter" to "Offset character rotation and scale smoothly over time.",
             "Neon Tube Sign Flicker Preset" to "Flickering gas-discharge glow effect for custom watermarks.",
             "Dual-Language Auto Subtitle Track" to "Show English + Japanese/Spanish stacked subtitles together.",
             "Gradient Stroke & Glassmorphism Box" to "Frosted pill backgrounds behind hooks with custom blur.",
-            "Sticker Bounce Physics Engine" to "Drop emojis & text badges with gravity bounce on impact.",
+            "Sticker Bounce Physics Engine" to "Drop icons & text badges with gravity bounce on impact.",
             "Font Vault Custom TTF Importer" to "Drop your own local .ttf/.otf fonts safely into KAIRO.",
         ),
         PlannedFeatureCategory.COLOUR to listOf(
@@ -149,12 +149,12 @@ object KairoPlannedFeaturesCatalog {
             "MEP 4-Slot Split Project Hand-off" to "Claim Part 1–4 of a Velvet & Midnight group AMV with synced audio.",
             "Plugin Marketplace Sandboxed Store" to "Install community GLSL shaders verified by Anti-Virus Shield.",
             "Velvet & Midnight Weekly Edit Cup" to "Official Discord weekly theme tournament with in-app voting.",
-            "Aura Leaderboard & Seasonal Badges" to "Flex your Aura score, chaos streak, and top remixed templates.",
-            "Interactive Timeline Sticker Pet" to "Optional cute cyberpunk cat that dances to your track's BPM.",
+            "Universal Video Embed & Link Cards" to "Rich chapter markers and instant timestamps inside shared video embeds.",
+            "Deep-Link Jump Timestamps" to "Share kairo://video links that jump directly to your favorite beat drop.",
             "One-Tap KAIRO-RMX QR Posters" to "Share scannable Neon QR cards on Instagram Stories & Discord.",
             "Artist Music Royalty Credit Auto-Tag" to "Automatically paste song credit in your TikTok caption when exported.",
             "Custom Theme Color Accent Switcher" to "Pick Green, Purple, Pink, Blue, or Pure White primary HUD vibes.",
-            "Secret Konami Code Easter Egg" to "Unlock hidden retro arcade sound effects and rainbow playhead mode.",
+            "Interactive Timeline Markers Sync" to "Share beat and comment markers cleanly across team exports.",
         ),
     )
 

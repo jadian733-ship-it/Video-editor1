@@ -431,7 +431,16 @@ fun StudioViewport(
                     modifier = Modifier
                         .fillMaxHeight()
                         .aspectRatio(aspect, matchHeightConstraintsFirst = true)
-                        .background(Color(document.canvasColorHex)),
+                        .background(Color(document.canvasColorHex))
+                        .then(
+                            if (!document.sideBySideCompare) {
+                                Modifier.pointerInput(hasPlayableTimeline) {
+                                    detectTapGestures(onTap = { onTogglePlay() })
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     if (useCompEngine) {
                         AndroidView(
