@@ -1276,58 +1276,134 @@ private fun MotionWorkspacePanel(
     }
     var activeProp by remember { mutableStateOf(KeyframeProperty.SCALE) }
     var interp by remember { mutableStateOf(InterpolationMode.BEZIER) }
-    var graphMode by remember { mutableStateOf("Value") } // "Value" or "Speed"
+    var graphMode by remember { mutableStateOf("Value") }
+    var showAdvancedKeyframes by remember { mutableStateOf(false) }
     var blueprintName by remember { mutableStateOf("Hero Pop Motion") }
-    var keyVal by remember(activeProp) {
+
+    val localOffsetMs = (playheadMs - selected.startTimeMs).coerceIn(0L, selected.durationMs)
+    val defaultForProp = when (activeProp) {
+        KeyframeProperty.SCALE, KeyframeProperty.OPACITY -> 1.0f
+        else -> 0f
+    }
+    var keyVal by remember(activeProp, selected.id, localOffsetMs / 50L) {
         mutableStateOf(
-            when (activeProp) {
-                KeyframeProperty.SCALE, KeyframeProperty.OPACITY -> 1.0f
-                else -> 0f
-            }
+            TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, localOffsetMs, defaultForProp),
         )
     }
     val propPoints = remember(selected.keyframes, activeProp) {
         selected.keyframes.filter { it.property == activeProp }.sortedBy { it.timeOffsetMs }
     }
+    val kfAtPlayhead = remember(propPoints, localOffsetMs) {
+        propPoints.firstOrNull { abs(it.timeOffsetMs - localOffsetMs) <= 75L }
+    }
+    val prevKf = remember(propPoints, localOffsetMs) {
+        propPoints.lastOrNull { it.timeOffsetMs < localOffsetMs - 75L }
+    }
+    val nextKf = remember(propPoints, localOffsetMs) {
+        propPoints.firstOrNull { it.timeOffsetMs > localOffsetMs + 75L }
+    }
     val animationBlueprints = remember(presets) { presets.filter { it.category == "ANIMATION_BLUEPRINT" } }
+
+    val essentialProps = remember {
+        listOf(
+            KeyframeProperty.SCALE to "Zoom",
+            KeyframeProperty.POS_X to "Move X",
+            KeyframeProperty.POS_Y to "Move Y",
+            KeyframeProperty.ROTATION to "Rotate",
+            KeyframeProperty.OPACITY to "Opacity",
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (matchesSection(searchQuery, "keyframe", "bezier", "graph", "value", "speed", "motion", "ease")) {
             KairoCollapsibleCard(
-                title = "Keyframe Value / Speed Graph",
-                subtitle = "${selected.keyframes.size} keyframe(s) on ${selected.title}",
+                title = "Keyframes",
+                subtitle = "${selected.keyframes.size} active on ${selected.title}",
                 initiallyExpanded = true,
             ) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KeyframeProperty.entries.forEach { prop ->
+                // 1. Clean essential property pills
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    essentialProps.forEach { (prop, label) ->
                         FilterChip(
                             selected = activeProp == prop,
                             onClick = { activeProp = prop },
-                            label = { Text(prop.label) },
+                            label = { Text(label) },
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        InterpolationMode.entries.forEach { mode ->
-                            FilterChip(selected = interp == mode, onClick = { interp = mode }, label = { Text(mode.label) })
-                        }
+
+                // 2. Prev / Add-Remove Keyframe / Next bar (1-tap simple workflow)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = { prevKf?.let { onSeekToTimeMs(selected.startTimeMs + it.timeOffsetMs) } },
+                        enabled = prevKf != null,
+                    ) {
+                        Text("◀")
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Value", "Speed").forEach { gm ->
-                            FilterChip(
-                                selected = graphMode == gm,
-                                onClick = { graphMode = gm },
-                                label = { Text(gm) },
-                                modifier = Modifier.testTag("motion_graph_mode_$gm"),
-                            )
-                        }
+                    Button(
+                        onClick = {
+                            if (kfAtPlayhead != null && abs(kfAtPlayhead.value - keyVal) < 0.015f) {
+                                onDeleteKeyframe(kfAtPlayhead.id)
+                            } else {
+                                onAddKeyframe(activeProp, keyVal, interp)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("add_keyframe_button"),
+                    ) {
+                        Text(
+                            when {
+                                kfAtPlayhead == null -> "◆ Add Keyframe (${String.format("%.1fs", localOffsetMs / 1000f)})"
+                                abs(kfAtPlayhead.value - keyVal) < 0.015f -> "◆ Remove Keyframe"
+                                else -> "◆ Update Keyframe"
+                            },
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { nextKf?.let { onSeekToTimeMs(selected.startTimeMs + it.timeOffsetMs) } },
+                        enabled = nextKf != null,
+                    ) {
+                        Text("▶")
                     }
                 }
-                Text("Value at Playhead: ${String.format("%.2f", keyVal)} ${activeProp.unit}", style = MaterialTheme.typography.labelLarge)
+
+                // 3. Value slider + simple Smooth / Linear easing toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${essentialProps.firstOrNull { it.first == activeProp }?.second ?: activeProp.label}: ${String.format("%.2f", keyVal)}${activeProp.unit}",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = interp == InterpolationMode.BEZIER,
+                            onClick = { interp = InterpolationMode.BEZIER },
+                            label = { Text("Smooth") },
+                        )
+                        FilterChip(
+                            selected = interp == InterpolationMode.LINEAR,
+                            onClick = { interp = InterpolationMode.LINEAR },
+                            label = { Text("Linear") },
+                        )
+                    }
+                }
                 Slider(
                     value = keyVal,
-                    onValueChange = { keyVal = it },
+                    onValueChange = { nextV ->
+                        keyVal = nextV
+                        if (kfAtPlayhead != null) {
+                            onAddKeyframe(activeProp, nextV, interp)
+                        }
+                    },
                     valueRange = when (activeProp) {
                         KeyframeProperty.ROTATION -> -180f..180f
                         KeyframeProperty.SCALE -> 0.3f..3.0f
@@ -1336,13 +1412,32 @@ private fun MotionWorkspacePanel(
                         else -> -1f..1f
                     },
                 )
-                Button(
-                    onClick = { onAddKeyframe(activeProp, keyVal, interp) },
-                    modifier = Modifier.fillMaxWidth().testTag("add_keyframe_button"),
-                ) {
-                    Text("◆ Set Keyframe (${(playheadMs - selected.startTimeMs).coerceAtLeast(0L)}ms)")
+
+                // 4. Compact horizontal chips for existing keyframes (tap to jump, X to remove)
+                if (propPoints.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        propPoints.forEach { pt ->
+                            FilterChip(
+                                selected = kfAtPlayhead?.id == pt.id,
+                                onClick = { onSeekToTimeMs(selected.startTimeMs + pt.timeOffsetMs) },
+                                label = { Text("◆ ${String.format("%.1fs", pt.timeOffsetMs / 1000f)} (${String.format("%.2f", pt.value)})") },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { onDeleteKeyframe(pt.id) },
+                                        modifier = Modifier.size(18.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Delete keyframe", modifier = Modifier.size(13.dp))
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
-                Text("1-Tap Motion Presets", style = MaterialTheme.typography.labelLarge)
+
+                // 5. 1-Tap Animation Presets
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Ken Burns In", "Ken Burns Out", "Pop-In Bounce", "Slide In Left", "Fade In & Out", "Continuous Spin").forEach { mp ->
                         FilterChip(
@@ -1352,121 +1447,86 @@ private fun MotionWorkspacePanel(
                         )
                     }
                 }
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onCopyKeyframes,
-                        enabled = selected.keyframes.isNotEmpty(),
-                        modifier = Modifier.testTag("copy_keyframes_button"),
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Copy (${selected.keyframes.size})")
-                    }
-                    OutlinedButton(
-                        onClick = onPasteKeyframes,
-                        enabled = copiedKeyframes.isNotEmpty(),
-                        modifier = Modifier.testTag("paste_keyframes_button"),
-                    ) {
-                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Paste (${copiedKeyframes.size})")
-                    }
-                    OutlinedButton(
-                        onClick = onReverseKeyframes,
-                        enabled = selected.keyframes.size >= 2,
-                        modifier = Modifier.testTag("reverse_keyframes_button"),
-                    ) {
-                        Text("Reverse Keys")
-                    }
-                }
 
-                // Dual Value / Speed Curve Visualizer Canvas
-                val curveColor = MaterialTheme.colorScheme.secondary
-                val dotColor = MaterialTheme.colorScheme.primary
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(Color(0xFF12141A))
-                        .padding(8.dp),
+                // 6. Optional collapsed Pro Curve & Copy/Paste (hidden by default so keyframes stay effortless)
+                TextButton(
+                    onClick = { showAdvancedKeyframes = !showAdvancedKeyframes },
+                    modifier = Modifier.align(Alignment.End),
                 ) {
-                    val dur = selected.durationMs.coerceAtLeast(1L).toFloat()
-                    val path = Path()
-                    val steps = 40
-                    var prevVal = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, 0L, 1f)
-                    for (i in 0..steps) {
-                        val frac = i / steps.toFloat()
-                        val tMs = (frac * dur).toLong()
-                        val evaluated = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, tMs, 1f)
-                        val plotted = if (graphMode == "Value") {
-                            ((evaluated + 1f) / 4f).coerceIn(0.05f, 0.95f)
-                        } else {
-                            val derivative = abs(evaluated - prevVal) * 6f
-                            derivative.coerceIn(0.06f, 0.94f)
-                        }
-                        prevVal = evaluated
-                        val y = (1f - plotted) * size.height
-                        val x = frac * size.width
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(path, color = curveColor, style = Stroke(width = 4f))
-                    if (graphMode == "Value") {
-                        propPoints.forEach { pt ->
-                            val x = (pt.timeOffsetMs / dur).coerceIn(0f, 1f) * size.width
-                            val y = (1f - ((pt.value + 1f) / 4f).coerceIn(0.05f, 0.95f)) * size.height
-                            drawCircle(color = dotColor, radius = 8f, center = Offset(x, y))
-                        }
-                    }
+                    Text(if (showAdvancedKeyframes) "Hide Curve & Copy Tools" else "Curve & Copy Tools ▾")
                 }
 
-                // Keyframe Points + Quick Curve Presets
-                propPoints.forEach { pt ->
-                    Column(
+                if (showAdvancedKeyframes) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onCopyKeyframes,
+                            enabled = selected.keyframes.isNotEmpty(),
+                            modifier = Modifier.testTag("copy_keyframes_button"),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy (${selected.keyframes.size})")
+                        }
+                        OutlinedButton(
+                            onClick = onPasteKeyframes,
+                            enabled = copiedKeyframes.isNotEmpty(),
+                            modifier = Modifier.testTag("paste_keyframes_button"),
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Paste (${copiedKeyframes.size})")
+                        }
+                        OutlinedButton(
+                            onClick = onReverseKeyframes,
+                            enabled = selected.keyframes.size >= 2,
+                            modifier = Modifier.testTag("reverse_keyframes_button"),
+                        ) {
+                            Text("Reverse")
+                        }
+                        listOf("Value", "Speed").forEach { gm ->
+                            FilterChip(
+                                selected = graphMode == gm,
+                                onClick = { graphMode = gm },
+                                label = { Text(gm) },
+                                modifier = Modifier.testTag("motion_graph_mode_$gm"),
+                            )
+                        }
+                    }
+
+                    val curveColor = MaterialTheme.colorScheme.secondary
+                    val dotColor = MaterialTheme.colorScheme.primary
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(92.dp)
                             .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(Color(0xFF12141A))
                             .padding(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(onClick = { onSeekToTimeMs(selected.startTimeMs + pt.timeOffsetMs) }) {
-                                Text(
-                                    "◆ ${pt.timeOffsetMs}ms -> ${String.format("%.2f", pt.value)} (${pt.interpolation.label})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                        val dur = selected.durationMs.coerceAtLeast(1L).toFloat()
+                        val path = Path()
+                        val steps = 40
+                        var prevVal = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, 0L, 1f)
+                        for (i in 0..steps) {
+                            val frac = i / steps.toFloat()
+                            val tMs = (frac * dur).toLong()
+                            val evaluated = TimelineEngine.evaluateKeyframeValue(selected.keyframes, activeProp, tMs, 1f)
+                            val plotted = if (graphMode == "Value") {
+                                ((evaluated + 1f) / 4f).coerceIn(0.05f, 0.95f)
+                            } else {
+                                (abs(evaluated - prevVal) * 6f).coerceIn(0.06f, 0.94f)
                             }
-                            IconButton(onClick = { onDeleteKeyframe(pt.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete keyframe", modifier = Modifier.size(16.dp))
-                            }
+                            prevVal = evaluated
+                            val y = (1f - plotted) * size.height
+                            val x = frac * size.width
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
-                        if (pt.interpolation == InterpolationMode.BEZIER && densityMode != WorkspaceDensityMode.BEGINNER) {
-                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.1f, 0.9f) }, label = { Text("Ease In-Out") })
-                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.05f, 0.98f) }, label = { Text("Snap Pop") })
-                                FilterChip(selected = false, onClick = { onUpdateKeyframeHandles(pt.id, 0.35f, 0.95f) }, label = { Text("Smooth Glide") })
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Ease In Y (${String.format("%.2f", pt.handleInY)})", style = MaterialTheme.typography.labelSmall)
-                                    Slider(
-                                        value = pt.handleInY,
-                                        onValueChange = { onUpdateKeyframeHandles(pt.id, it, pt.handleOutY) },
-                                        valueRange = 0f..1f,
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Ease Out Y (${String.format("%.2f", pt.handleOutY)})", style = MaterialTheme.typography.labelSmall)
-                                    Slider(
-                                        value = pt.handleOutY,
-                                        onValueChange = { onUpdateKeyframeHandles(pt.id, pt.handleInY, it) },
-                                        valueRange = 0f..1f,
-                                    )
-                                }
+                        drawPath(path, color = curveColor, style = Stroke(width = 4f))
+                        if (graphMode == "Value") {
+                            propPoints.forEach { pt ->
+                                val x = (pt.timeOffsetMs / dur).coerceIn(0f, 1f) * size.width
+                                val y = (1f - ((pt.value + 1f) / 4f).coerceIn(0.05f, 0.95f)) * size.height
+                                drawCircle(color = dotColor, radius = 8f, center = Offset(x, y))
                             }
                         }
                     }
@@ -1474,11 +1534,11 @@ private fun MotionWorkspacePanel(
             }
         }
 
-        // Animation Blueprints (Save & Apply Complete Motion Systems)
+        // Animation Blueprints (collapsed by default)
         if (matchesSection(searchQuery, "blueprint", "motion", "template", "save", "apply")) {
             KairoCollapsibleCard(
-                title = "Animation Blueprints (${animationBlueprints.size})",
-                subtitle = "Save & apply keyframes + transform + velocity curves cleanly",
+                title = "Motion Blueprints (${animationBlueprints.size})",
+                subtitle = "Save & reuse motion presets across clips",
                 initiallyExpanded = false,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1496,9 +1556,7 @@ private fun MotionWorkspacePanel(
                         Text("Save")
                     }
                 }
-                if (animationBlueprints.isEmpty()) {
-                    Text("No saved blueprints yet. Keyframe transform/motion above and save it as a reusable blueprint.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
+                if (animationBlueprints.isNotEmpty()) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         animationBlueprints.forEach { bp ->
                             FilterChip(

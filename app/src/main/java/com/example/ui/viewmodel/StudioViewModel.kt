@@ -218,7 +218,12 @@ class StudioViewModel(
     }
 
     fun setPlayheadMs(ms: Long, fromPlaybackPoll: Boolean = false) {
-        val maxDur = _uiState.value.document.totalDurationMs
+        val doc = _uiState.value.document
+        val maxDur = if (doc.clips.isNotEmpty()) {
+            (doc.clips.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L).coerceAtLeast(100L)
+        } else {
+            doc.totalDurationMs
+        }
         val clamped = ms.coerceIn(0L, maxDur)
         _playheadMs.value = clamped
         if (!fromPlaybackPoll) {
@@ -228,9 +233,14 @@ class StudioViewModel(
 
     fun setPlaying(playing: Boolean) {
         _uiState.update {
+            val maxDur = if (it.document.clips.isNotEmpty()) {
+                (it.document.clips.maxOfOrNull { c -> c.startTimeMs + c.durationMs } ?: 0L).coerceAtLeast(100L)
+            } else {
+                it.document.totalDurationMs
+            }
             it.copy(
                 isPlaying = playing,
-                playheadMs = _playheadMs.value.coerceIn(0L, it.document.totalDurationMs),
+                playheadMs = _playheadMs.value.coerceIn(0L, maxDur),
             )
         }
     }
@@ -743,13 +753,21 @@ class StudioViewModel(
 
     fun reverseSelectedKeyframes() {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.reverseClipKeyframes(_uiState.value.document, clip.id), actionLabel = "Reverse Keyframes")
+        commitDocument(
+            TimelineEngine.reverseClipKeyframes(_uiState.value.document, clip.id),
+            actionLabel = "Reverse Keyframes",
+            debounceMediaRebuild = true,
+        )
         _uiState.value = _uiState.value.copy(statusNotice = "Reversed keyframe timing for ${clip.title}")
     }
 
     fun applyMotionPreset(presetName: String) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.applyMotionPreset(_uiState.value.document, clip.id, presetName), actionLabel = "Motion $presetName")
+        commitDocument(
+            TimelineEngine.applyMotionPreset(_uiState.value.document, clip.id, presetName),
+            actionLabel = "Motion $presetName",
+            debounceMediaRebuild = true,
+        )
         _uiState.value = _uiState.value.copy(statusNotice = "Applied '$presetName' keyframes to ${clip.title}")
     }
 
@@ -1104,7 +1122,11 @@ class StudioViewModel(
     fun addKeyframeAtPlayhead(property: KeyframeProperty, value: Float, mode: InterpolationMode = InterpolationMode.BEZIER) {
         val clip = _uiState.value.primarySelectedClip ?: return
         val localOffset = (_playheadMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs)
-        commitDocument(TimelineEngine.addKeyframe(_uiState.value.document, clip.id, property, localOffset, value, mode))
+        commitDocument(
+            TimelineEngine.addKeyframe(_uiState.value.document, clip.id, property, localOffset, value, mode),
+            actionLabel = "Set Keyframe",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun toggleKeyframeAtPlayhead() {
@@ -1116,13 +1138,14 @@ class StudioViewModel(
             atPlayhead.forEach { kf ->
                 nextDoc = TimelineEngine.deleteKeyframe(nextDoc, clip.id, kf.id)
             }
-            commitDocument(nextDoc, actionLabel = "Remove Keyframe")
+            commitDocument(nextDoc, actionLabel = "Remove Keyframe", debounceMediaRebuild = true)
             _uiState.value = _uiState.value.copy(statusNotice = "Removed keyframe at ${localOffset}ms")
         } else {
             val evaluatedScale = TimelineEngine.evaluateKeyframeValue(clip.keyframes, KeyframeProperty.SCALE, localOffset, clip.transform.scaleX)
             commitDocument(
                 TimelineEngine.addKeyframe(_uiState.value.document, clip.id, KeyframeProperty.SCALE, localOffset, evaluatedScale, InterpolationMode.BEZIER),
                 actionLabel = "Add Keyframe",
+                debounceMediaRebuild = true,
             )
             _uiState.value = _uiState.value.copy(statusNotice = "Added keyframe at ${localOffset}ms")
         }
@@ -1130,7 +1153,11 @@ class StudioViewModel(
 
     fun deleteKeyframe(keyframeId: String) {
         val clip = _uiState.value.primarySelectedClip ?: return
-        commitDocument(TimelineEngine.deleteKeyframe(_uiState.value.document, clip.id, keyframeId))
+        commitDocument(
+            TimelineEngine.deleteKeyframe(_uiState.value.document, clip.id, keyframeId),
+            actionLabel = "Delete Keyframe",
+            debounceMediaRebuild = true,
+        )
     }
 
     fun updateKeyframeHandles(keyframeId: String, handleInY: Float, handleOutY: Float) {
@@ -1151,7 +1178,7 @@ class StudioViewModel(
         val clip = _uiState.value.primarySelectedClip ?: return
         val copied = _uiState.value.copiedKeyframes
         if (copied.isEmpty()) return
-        commitDocument(TimelineEngine.pasteClipKeyframes(_uiState.value.document, clip.id, copied))
+        commitDocument(TimelineEngine.pasteClipKeyframes(_uiState.value.document, clip.id, copied), debounceMediaRebuild = true)
         _uiState.value = _uiState.value.copy(statusNotice = "Pasted ${copied.size} keyframe(s) to ${clip.title}")
     }
 
@@ -1663,7 +1690,7 @@ class StudioViewModel(
     private fun rebuildComposition(debounced: Boolean = false) {
         compositionBuildJob?.cancel()
         compositionBuildJob = viewModelScope.launch {
-            if (debounced) delay(90L)
+            if (debounced) delay(180L)
             val st = _uiState.value
             val currentAssets = assets.value
             val built = withContext(Dispatchers.Default) {

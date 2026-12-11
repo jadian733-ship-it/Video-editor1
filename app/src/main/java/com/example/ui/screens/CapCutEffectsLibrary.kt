@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -112,8 +116,10 @@ import com.example.core.model.ViralEffectPreset
 import com.example.core.model.ViralEffectTab
 import com.example.data.local.UserPresetEntity
 import com.example.ui.theme.LocalKairoColors
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 enum class EffectPreviewSubject(val label: String) {
@@ -160,6 +166,30 @@ fun CapCutEffectsLibrarySheet(
 
     val activeClipEffects = selectedClip?.effects.orEmpty()
     val primaryActiveFx = activeClipEffects.firstOrNull()
+
+    // Single shared clock for all visible tiles (read inside Draw/GraphicsLayer scopes -> 0 recompositions)
+    val fxClockTransition = rememberInfiniteTransition(label = "sheet_fx_clock")
+    val fxClockPhase by fxClockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "sheet_fx_phase",
+    )
+
+    // Single shared clock for all visible tiles (read inside Draw/GraphicsLayer scopes -> 0 recompositions)
+    val fxClockTransition = rememberInfiniteTransition(label = "sheet_fx_clock")
+    val fxClockPhase by fxClockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "sheet_fx_phase",
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -469,6 +499,7 @@ fun CapCutEffectsLibrarySheet(
                                 isSelected = isSelected,
                                 isFavorite = fx.id in favoriteEffectIds,
                                 accentCyan = kairoColors.kairoCyan,
+                                animPhase = { fxClockPhase },
                                 onClick = {
                                     onApplyViralEffect(fx, addAsAdjustmentLayer, stackMode)
                                 },
@@ -582,6 +613,28 @@ fun CapCutStandaloneEffectsLibrary(
             favoriteIds = localFavorites,
         )
     }
+
+    val fxClockTransition = rememberInfiniteTransition(label = "catalog_fx_clock")
+    val fxClockPhase by fxClockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "catalog_fx_phase",
+    )
+
+    val fxClockTransition = rememberInfiniteTransition(label = "catalog_fx_clock")
+    val fxClockPhase by fxClockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "catalog_fx_phase",
+    )
 
     Column(
         modifier = Modifier
@@ -780,6 +833,7 @@ fun CapCutStandaloneEffectsLibrary(
                     isSelected = selectedPreviewFx?.id == fx.id,
                     isFavorite = fx.id in localFavorites,
                     accentCyan = kairoColors.kairoCyan,
+                    animPhase = { fxClockPhase },
                     onClick = { selectedPreviewFx = fx },
                     onToggleFavorite = {
                         localFavorites = if (fx.id in localFavorites) {
@@ -792,7 +846,7 @@ fun CapCutStandaloneEffectsLibrary(
             }
         }
 
-        // Bottom Try-In-Studio Bar when any effect is tapped
+        // Bottom Live Animated Preview + Try-In-Studio Bar when any effect is tapped
         selectedPreviewFx?.let { chosen ->
             Surface(
                 color = Color(0xFF161820),
@@ -804,12 +858,26 @@ fun CapCutStandaloneEffectsLibrary(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(chosen.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.5.dp, kairoColors.kairoCyan, RoundedCornerShape(10.dp)),
+                    ) {
+                        CapCutEffectTileArt(
+                            effect = chosen,
+                            previewSubject = previewSubject,
+                            isSelected = true,
+                            animPhase = { fxClockPhase },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(chosen.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "${chosen.tab.label} • ${chosen.toEffectNodes().joinToString(" + ") { it.type.displayName }}",
                             style = MaterialTheme.typography.bodySmall,
@@ -945,6 +1013,7 @@ private fun CapCutViralEffectGridTile(
     isSelected: Boolean,
     isFavorite: Boolean,
     accentCyan: Color,
+    animPhase: () -> Float,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
@@ -972,6 +1041,7 @@ private fun CapCutViralEffectGridTile(
                 effect = effect,
                 previewSubject = previewSubject,
                 isSelected = isSelected,
+                animPhase = animPhase,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -1156,6 +1226,7 @@ private fun CapCutEffectTileArt(
     effect: ViralEffectPreset,
     previewSubject: EffectPreviewSubject,
     isSelected: Boolean,
+    animPhase: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val sampleRes = remember(effect.id, effect.tab, previewSubject) {
@@ -1166,35 +1237,31 @@ private fun CapCutEffectTileArt(
     }
     val c1 = Color(effect.accentColorHex)
     val c2 = Color(effect.secondaryColorHex)
-
-    // Only animate the selected tile so scrolling 1,090 effects stays locked at 60fps
-    val selectedPulse = if (isSelected) {
-        val transition = rememberInfiniteTransition(label = "fx_selected_pulse")
-        val pulse by transition.animateFloat(
-            initialValue = 1.0f,
-            targetValue = 1.07f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 720),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "fx_scale",
-        )
-        pulse
-    } else {
-        1.0f
+    val phaseOffset = remember(effect.id) {
+        (abs(effect.id.hashCode()) % 17) / 17f
     }
+    val amp = if (isSelected) 1.15f else 0.85f
+    val fxType = effect.primaryType
+    val isBlurEffect = fxType == EffectType.GAUSSIAN_BLUR ||
+        fxType == EffectType.DREAMY_SOFT ||
+        fxType == EffectType.TILT_SHIFT
+    val isRgbOrGlitch = fxType == EffectType.RGB_SPLIT ||
+        fxType == EffectType.CHROMATIC_ABERRATION ||
+        fxType == EffectType.VAPORWAVE ||
+        fxType == EffectType.GLITCH ||
+        fxType == EffectType.PIXEL_SORT ||
+        fxType == EffectType.ECHO_TRAIL ||
+        effect.tab == ViralEffectTab.GLITCH
+    val isShakeEffect = fxType == EffectType.ANIME_SHAKE ||
+        effect.name.contains("Shake", ignoreCase = true) ||
+        effect.name.contains("Quake", ignoreCase = true) ||
+        effect.name.contains("Bounce", ignoreCase = true) ||
+        effect.name.contains("Velocity", ignoreCase = true)
 
-    val staticZoom = remember(effect.id, effect.primaryType) {
-        when (effect.primaryType) {
-            EffectType.ZOOM_BLUR -> 1.14f
-            EffectType.FISHEYE_WIDE -> 1.10f
-            EffectType.CHROMATIC_ABERRATION, EffectType.RGB_SPLIT -> 1.05f
-            else -> 1.02f
-        }
-    }
+    fun localPhase(): Float = if (isSelected) animPhase() else (animPhase() + phaseOffset) % 1f
 
     Box(modifier = modifier) {
-        // Real photo of Human or Building with effect color grade applied
+        // Real photo of Human or Building with real per-effect live motion/optical transform
         Image(
             painter = painterResource(id = sampleRes),
             contentDescription = effect.name,
@@ -1202,62 +1269,187 @@ private fun CapCutEffectTileArt(
             colorFilter = colorFilter,
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isBlurEffect) Modifier.blur(2.5.dp) else Modifier)
                 .graphicsLayer {
-                    val s = staticZoom * selectedPulse
-                    scaleX = s
-                    scaleY = s
+                    val t = localPhase()
+                    val twoPi = (2.0 * PI).toFloat()
+                    when {
+                        isShakeEffect -> {
+                            val beatT = (t * 2f) % 1f
+                            val decay = exp(-beatT * 6.5f)
+                            translationX = sin(beatT * 40f) * 9f * amp * decay
+                            translationY = cos(beatT * 32f) * 6f * amp * decay
+                            rotationZ = sin(beatT * 36f) * 4.5f * amp * decay
+                            val s = 1.07f + 0.08f * decay * amp
+                            scaleX = s
+                            scaleY = s
+                        }
+                        fxType == EffectType.ZOOM_BLUR || fxType == EffectType.RADIAL_BLUR -> {
+                            val beatT = (t * 2f) % 1f
+                            val punch = (1f - beatT) * (1f - beatT)
+                            val s = 1.04f + 0.24f * punch * amp
+                            scaleX = s
+                            scaleY = s
+                        }
+                        fxType == EffectType.DIRECTIONAL_BLUR || fxType == EffectType.MOTION_BLUR -> {
+                            val sweep = sin(t * twoPi)
+                            translationX = sweep * 8f * amp
+                            scaleX = 1.12f
+                            scaleY = 1.06f
+                        }
+                        fxType == EffectType.FISHEYE_WIDE || fxType == EffectType.LENS_DISTORTION -> {
+                            val wave = sin(t * twoPi)
+                            val s = 1.10f + 0.08f * wave * amp
+                            scaleX = s + 0.04f * wave * amp
+                            scaleY = s - 0.03f * wave * amp
+                        }
+                        fxType == EffectType.WAVE_RIPPLE -> {
+                            val wave = sin(t * twoPi)
+                            rotationZ = wave * 2.5f * amp
+                            translationX = cos(t * twoPi) * 3f * amp
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                        }
+                        fxType == EffectType.PRISM_KALEIDO -> {
+                            rotationZ = sin(t * twoPi) * 8f * amp
+                            val s = 1.10f + 0.06f * cos(t * twoPi) * amp
+                            scaleX = s
+                            scaleY = s
+                        }
+                        fxType == EffectType.GLITCH || fxType == EffectType.PIXEL_SORT -> {
+                            val step = (t * 10f).toInt()
+                            val jump = if (step % 4 == 1) 7f * amp else if (step % 5 == 3) -6f * amp else 0f
+                            translationX = jump
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                        }
+                        fxType == EffectType.VHS_TAPE || fxType == EffectType.SCANLINES || fxType == EffectType.OLD_CINEMA -> {
+                            val jitterStep = (t * 16f).toInt()
+                            translationX = if (jitterStep % 7 == 0) 3.5f * amp else 0f
+                            translationY = if (fxType == EffectType.OLD_CINEMA && jitterStep % 5 == 0) 2f * amp else 0f
+                            alpha = if (fxType == EffectType.OLD_CINEMA && jitterStep % 6 == 0) 0.86f else 1f
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                        }
+                        fxType == EffectType.FLASH || fxType == EffectType.STROBE_PULSE ||
+                            fxType == EffectType.IMPACT_FRAME || fxType == EffectType.MANGA_FLASH -> {
+                            val beat = (t * 3f) % 1f
+                            val kick = if (beat < 0.25f) 1f - (beat / 0.25f) else 0f
+                            val s = 1.03f + 0.10f * kick * amp
+                            scaleX = s
+                            scaleY = s
+                        }
+                        effect.tab == ViralEffectTab.OPENING_CLOSING -> {
+                            val cycle = abs(t * 2f - 1f) // 1 -> 0 -> 1
+                            val s = 1.0f + 0.18f * (1f - cycle)
+                            scaleX = s
+                            scaleY = s
+                            alpha = 0.45f + 0.55f * cycle
+                        }
+                        else -> {
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                        }
+                    }
                 },
         )
 
-        // Ghost RGB offset layer for Chromatic / Glitch / Vaporwave effects
-        if (effect.primaryType == EffectType.RGB_SPLIT ||
-            effect.primaryType == EffectType.CHROMATIC_ABERRATION ||
-            effect.primaryType == EffectType.VAPORWAVE ||
-            effect.tab == ViralEffectTab.GLITCH
-        ) {
+        // Animated RGB split / Echo Trail / Motion Blur optical ghost layers
+        if (isRgbOrGlitch || fxType == EffectType.MOTION_BLUR || fxType == EffectType.ZOOM_BLUR) {
             Image(
                 painter = painterResource(id = sampleRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                colorFilter = ColorFilter.tint(c1.copy(alpha = 0.28f), BlendMode.Screen),
+                colorFilter = ColorFilter.tint(c1.copy(alpha = 0.34f), BlendMode.Screen),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationX = 7f
-                        translationY = -3f
-                        scaleX = staticZoom
-                        scaleY = staticZoom
+                        val t = localPhase()
+                        val osc = sin(t * (2.0 * PI).toFloat())
+                        if (fxType == EffectType.ZOOM_BLUR) {
+                            val beatT = (t * 2f) % 1f
+                            val punch = (1f - beatT) * (1f - beatT)
+                            scaleX = 1.12f + 0.34f * punch * amp
+                            scaleY = 1.12f + 0.34f * punch * amp
+                            alpha = 0.20f + 0.45f * punch
+                        } else if (fxType == EffectType.ECHO_TRAIL) {
+                            translationX = osc * 12f * amp
+                            translationY = cos(t * (2.0 * PI).toFloat()) * 6f * amp
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                            alpha = 0.45f
+                        } else {
+                            translationX = (4f + 7f * osc) * amp
+                            translationY = -3f * amp
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                        }
                     },
             )
             Image(
                 painter = painterResource(id = sampleRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                colorFilter = ColorFilter.tint(c2.copy(alpha = 0.24f), BlendMode.Screen),
+                colorFilter = ColorFilter.tint(c2.copy(alpha = 0.30f), BlendMode.Screen),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationX = -7f
-                        translationY = 3f
-                        scaleX = staticZoom
-                        scaleY = staticZoom
+                        val t = localPhase()
+                        val osc = sin(t * (2.0 * PI).toFloat())
+                        if (fxType == EffectType.ZOOM_BLUR) {
+                            val beatT = (t * 2f) % 1f
+                            val punch = (1f - beatT) * (1f - beatT)
+                            scaleX = 1.06f + 0.18f * punch * amp
+                            scaleY = 1.06f + 0.18f * punch * amp
+                            alpha = 0.16f + 0.35f * punch
+                        } else {
+                            translationX = (-4f - 7f * osc) * amp
+                            translationY = 3f * amp
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                        }
                     },
             )
         }
 
-        // Crisp lightweight shader overlay demonstrating the effect optically in action
+        // Animated shader/optical FX overlay demonstrating each effect authentically
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = localPhase()
+            val twoPi = (2.0 * PI).toFloat()
             val cx = size.width / 2f
             val cy = size.height / 2f
             val minDim = minOf(size.width, size.height)
 
             when {
-                effect.primaryType == EffectType.VHS_TAPE ||
-                    effect.primaryType == EffectType.SCANLINES ||
-                    effect.primaryType == EffectType.OLD_CINEMA ||
+                fxType == EffectType.FLASH || fxType == EffectType.STROBE_PULSE ||
+                    fxType == EffectType.IMPACT_FRAME || fxType == EffectType.MANGA_FLASH -> {
+                    val beat = (t * 3f) % 1f
+                    val flash = if (beat < 0.28f) (1f - beat / 0.28f) else 0f
+                    if (fxType == EffectType.IMPACT_FRAME || fxType == EffectType.MANGA_FLASH) {
+                        drawRect(
+                            color = (if ((t * 6f).toInt() % 2 == 0) Color.White else Color.Black).copy(alpha = flash * 0.58f),
+                        )
+                        for (i in 0 until 12) {
+                            val angle = (i * 30.0 + (t * 4f).toInt() * 11.0) * PI / 180.0
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.35f + 0.55f * flash),
+                                start = Offset(cx + (cos(angle) * minDim * 0.20f).toFloat(), cy + (sin(angle) * minDim * 0.20f).toFloat()),
+                                end = Offset(cx + (cos(angle) * minDim * 0.65f).toFloat(), cy + (sin(angle) * minDim * 0.65f).toFloat()),
+                                strokeWidth = 2f + 2f * flash,
+                            )
+                        }
+                    } else {
+                        drawRect(color = Color.White.copy(alpha = flash * 0.62f))
+                    }
+                }
+
+                fxType == EffectType.VHS_TAPE ||
+                    fxType == EffectType.SCANLINES ||
+                    fxType == EffectType.OLD_CINEMA ||
                     effect.tab == ViralEffectTab.RETRO -> {
-                    for (row in 1..9) {
-                        val y = size.height * (row / 10f)
+                    val scrollOffset = (t * (size.height / 9f))
+                    for (row in 0..9) {
+                        val y = (size.height * (row / 10f) + scrollOffset) % size.height
                         drawLine(
                             color = Color.Black.copy(alpha = 0.26f),
                             start = Offset(0f, y),
@@ -1265,102 +1457,212 @@ private fun CapCutEffectTileArt(
                             strokeWidth = 1.6f,
                         )
                     }
-                    // Vintage 4:3 letterbox vignette
+                    // Moving VHS tracking noise bar
+                    val barY = t * size.height
+                    drawRect(
+                        color = c1.copy(alpha = 0.28f),
+                        topLeft = Offset(0f, barY),
+                        size = Size(size.width, 6f),
+                    )
+                    if (fxType == EffectType.OLD_CINEMA) {
+                        val scratchX = size.width * ((0.2f + t * 1.7f) % 1f)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.35f),
+                            start = Offset(scratchX, 0f),
+                            end = Offset(scratchX + 2f, size.height),
+                            strokeWidth = 1.2f,
+                        )
+                    }
                     drawRect(
                         color = c1.copy(alpha = 0.22f),
                         style = Stroke(width = 3f),
                     )
                 }
 
-                effect.primaryType == EffectType.RGB_SPLIT ||
-                    effect.primaryType == EffectType.CHROMATIC_ABERRATION ||
+                fxType == EffectType.RGB_SPLIT ||
+                    fxType == EffectType.CHROMATIC_ABERRATION ||
+                    fxType == EffectType.PIXEL_SORT ||
+                    fxType == EffectType.PIXELATE_MOSAIC ||
                     effect.tab == ViralEffectTab.GLITCH -> {
-                    // Horizontal digital tear bars
+                    val step = (t * 10f).toInt()
+                    val y1 = ((step * 29) % 70 + 10) / 100f * size.height
+                    val y2 = ((step * 47) % 70 + 15) / 100f * size.height
                     drawRect(
-                        color = Color(0xFF00E5FF).copy(alpha = 0.45f),
-                        topLeft = Offset(0f, cy - minDim * 0.16f),
-                        size = Size(size.width * 0.55f, 3.5f),
+                        color = Color(0xFF00E5FF).copy(alpha = 0.58f),
+                        topLeft = Offset(((step % 3) * 0.14f) * size.width, y1),
+                        size = Size(size.width * 0.56f, 4f),
                     )
                     drawRect(
-                        color = Color(0xFFFF2E63).copy(alpha = 0.45f),
-                        topLeft = Offset(size.width * 0.35f, cy + minDim * 0.14f),
-                        size = Size(size.width * 0.65f, 3.5f),
+                        color = Color(0xFFFF2E63).copy(alpha = 0.55f),
+                        topLeft = Offset(((2 - step % 3) * 0.15f) * size.width, y2),
+                        size = Size(size.width * 0.62f, 3.5f),
                     )
+                    if (fxType == EffectType.PIXELATE_MOSAIC) {
+                        val block = minDim / 6f
+                        for (gx in 0 until 6) {
+                            for (gy in 0 until 6) {
+                                if ((gx + gy + step) % 3 == 0) {
+                                    drawRect(
+                                        color = c1.copy(alpha = 0.18f),
+                                        topLeft = Offset(gx * block, gy * block),
+                                        size = Size(block - 1f, block - 1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
-                effect.primaryType == EffectType.HALATION ||
-                    effect.primaryType == EffectType.LENS_FLARE ||
-                    effect.primaryType == EffectType.ANAMORPHIC_STREAK ||
-                    effect.primaryType == EffectType.DREAMY_SOFT ||
+                fxType == EffectType.CYBER_GRID -> {
+                    val scanY = t * size.height
+                    for (i in 1..4) {
+                        val p = i / 5f
+                        drawLine(c1.copy(alpha = 0.28f), Offset(size.width * p, 0f), Offset(size.width * p, size.height), 1f)
+                        drawLine(c1.copy(alpha = 0.28f), Offset(0f, size.height * p), Offset(size.width, size.height * p), 1f)
+                    }
+                    drawLine(c1.copy(alpha = 0.85f), Offset(0f, scanY), Offset(size.width, scanY), 2.5f)
+                }
+
+                fxType == EffectType.HALATION ||
+                    fxType == EffectType.LENS_FLARE ||
+                    fxType == EffectType.ANAMORPHIC_STREAK ||
+                    fxType == EffectType.LIGHT_LEAK ||
+                    fxType == EffectType.GLOW ||
                     effect.tab == ViralEffectTab.LIGHT -> {
+                    val flareX = cx + cos(t * twoPi) * minDim * 0.28f
+                    val flareY = cy * 0.72f + sin(t * twoPi) * minDim * 0.14f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.62f), c1.copy(alpha = 0.36f), Color.Transparent),
-                            center = Offset(cx * 0.72f, cy * 0.65f),
-                            radius = minDim * 0.42f,
+                            colors = listOf(Color.White.copy(alpha = 0.72f), c1.copy(alpha = 0.42f), Color.Transparent),
+                            center = Offset(flareX, flareY),
+                            radius = minDim * 0.44f,
                         ),
-                        radius = minDim * 0.42f,
-                        center = Offset(cx * 0.72f, cy * 0.65f),
+                        radius = minDim * 0.44f,
+                        center = Offset(flareX, flareY),
                     )
                     drawLine(
                         brush = Brush.horizontalGradient(
                             listOf(Color.Transparent, c1.copy(alpha = 0.85f), Color.White, c1.copy(alpha = 0.85f), Color.Transparent),
                         ),
-                        start = Offset(0f, cy * 0.65f),
-                        end = Offset(size.width, cy * 0.65f),
-                        strokeWidth = 3f,
+                        start = Offset(0f, flareY),
+                        end = Offset(size.width, flareY),
+                        strokeWidth = 3.2f,
                     )
                 }
 
-                effect.primaryType == EffectType.SPEED_LINES ||
-                    effect.primaryType == EffectType.HALFTONE_MANGA ||
+                fxType == EffectType.SPEED_LINES ||
+                    fxType == EffectType.HALFTONE_MANGA ||
+                    fxType == EffectType.CROSS_HATCH ||
+                    fxType == EffectType.EDGE_DETECT ||
                     effect.tab == ViralEffectTab.ANIME_AMV -> {
-                    for (i in 0 until 12) {
-                        val angle = (i * 30.0) * Math.PI / 180.0
+                    val rotDeg = (t * 8f).toInt() * 7.5
+                    for (i in 0 until 14) {
+                        val angle = (i * 25.7 + rotDeg) * PI / 180.0
+                        val rInner = minDim * (0.20f + ((i + (t * 8).toInt()) % 3) * 0.04f)
                         drawLine(
-                            color = if (i % 2 == 0) Color.White.copy(alpha = 0.62f) else c1.copy(alpha = 0.55f),
-                            start = Offset(cx + (cos(angle) * minDim * 0.24f).toFloat(), cy + (sin(angle) * minDim * 0.24f).toFloat()),
-                            end = Offset(cx + (cos(angle) * minDim * 0.64f).toFloat(), cy + (sin(angle) * minDim * 0.64f).toFloat()),
-                            strokeWidth = if (i % 3 == 0) 2.5f else 1.4f,
+                            color = if (i % 2 == 0) Color.White.copy(alpha = 0.72f) else c1.copy(alpha = 0.65f),
+                            start = Offset(cx + (cos(angle) * rInner).toFloat(), cy + (sin(angle) * rInner).toFloat()),
+                            end = Offset(cx + (cos(angle) * minDim * 0.66f).toFloat(), cy + (sin(angle) * minDim * 0.66f).toFloat()),
+                            strokeWidth = if (i % 3 == 0) 2.6f else 1.4f,
                         )
                     }
                 }
 
-                effect.primaryType == EffectType.ZOOM_BLUR ||
-                    effect.primaryType == EffectType.FISHEYE_WIDE ||
-                    effect.primaryType == EffectType.PRISM_KALEIDO ||
+                fxType == EffectType.ZOOM_BLUR ||
+                    fxType == EffectType.RADIAL_BLUR ||
+                    fxType == EffectType.WAVE_RIPPLE ||
+                    fxType == EffectType.FISHEYE_WIDE ||
+                    fxType == EffectType.PRISM_KALEIDO ||
                     effect.tab == ViralEffectTab.LENS -> {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.38f),
-                        radius = minDim * 0.36f,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 1.8f),
-                    )
-                    drawCircle(
-                        color = c1.copy(alpha = 0.48f),
-                        radius = minDim * 0.22f,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 1.6f),
-                    )
+                    if (fxType == EffectType.ZOOM_BLUR || fxType == EffectType.RADIAL_BLUR) {
+                        val beatT = (t * 2f) % 1f
+                        val rayAlpha = 0.25f + 0.55f * (1f - beatT)
+                        for (i in 0 until 10) {
+                            val ang = (i * 36.0) * PI / 180.0
+                            drawLine(
+                                color = Color.White.copy(alpha = rayAlpha),
+                                start = Offset(cx + (cos(ang) * minDim * 0.16f).toFloat(), cy + (sin(ang) * minDim * 0.16f).toFloat()),
+                                end = Offset(cx + (cos(ang) * minDim * 0.62f).toFloat(), cy + (sin(ang) * minDim * 0.62f).toFloat()),
+                                strokeWidth = 2.0f,
+                            )
+                        }
+                    } else {
+                        val r1 = minDim * (0.14f + 0.34f * t)
+                        val r2 = minDim * (0.14f + 0.34f * ((t + 0.5f) % 1f))
+                        drawCircle(
+                            color = Color.White.copy(alpha = (1f - t) * 0.58f),
+                            radius = r1,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2f),
+                        )
+                        drawCircle(
+                            color = c1.copy(alpha = (1f - ((t + 0.5f) % 1f)) * 0.65f),
+                            radius = r2,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2f),
+                        )
+                    }
                 }
 
-                effect.primaryType == EffectType.BLOOM ||
-                    effect.primaryType == EffectType.PARTICLES ||
-                    effect.primaryType == EffectType.GOLD_GLINT -> {
-                    drawCircle(color = c1.copy(alpha = 0.42f), radius = minDim * 0.10f, center = Offset(size.width * 0.24f, size.height * 0.28f))
-                    drawCircle(color = c2.copy(alpha = 0.42f), radius = minDim * 0.08f, center = Offset(size.width * 0.78f, size.height * 0.36f))
-                    drawCircle(color = Color.White.copy(alpha = 0.45f), radius = minDim * 0.06f, center = Offset(size.width * 0.68f, size.height * 0.68f))
+                fxType == EffectType.BLOOM ||
+                    fxType == EffectType.PARTICLES ||
+                    fxType == EffectType.GOLD_GLINT -> {
+                    val drift = t * minDim * 0.55f
+                    val spots = listOf(0.20f to 0.78f, 0.52f to 0.90f, 0.78f to 0.68f, 0.36f to 0.55f)
+                    spots.forEachIndexed { idx, (px, py) ->
+                        val y = (size.height * py - drift + size.height) % size.height
+                        val x = size.width * px + sin(t * twoPi + idx) * 6f
+                        val alphaGlow = 0.35f + 0.35f * sin(t * twoPi + idx * 1.4f)
+                        drawCircle(
+                            color = (if (idx % 2 == 0) c1 else Color.White).copy(alpha = alphaGlow.coerceIn(0.15f, 0.85f)),
+                            radius = minDim * (0.055f + (idx % 2) * 0.03f),
+                            center = Offset(x, y),
+                        )
+                    }
+                }
+
+                fxType == EffectType.TILT_SHIFT -> {
+                    val bandY = cy + sin(t * twoPi) * minDim * 0.14f
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.42f),
+                            0.35f to Color.Transparent,
+                            0.65f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.42f),
+                        ),
+                    )
+                    drawLine(c1.copy(alpha = 0.45f), Offset(0f, bandY - minDim * 0.16f), Offset(size.width, bandY - minDim * 0.16f), 1.5f)
+                    drawLine(c1.copy(alpha = 0.45f), Offset(0f, bandY + minDim * 0.16f), Offset(size.width, bandY + minDim * 0.16f), 1.5f)
+                }
+
+                effect.tab == ViralEffectTab.OPENING_CLOSING -> {
+                    val cycle = abs(t * 2f - 1f)
+                    val barH = size.height * 0.28f * (1f - cycle)
+                    drawRect(Color.Black.copy(alpha = 0.88f), topLeft = Offset.Zero, size = Size(size.width, barH))
+                    drawRect(Color.Black.copy(alpha = 0.88f), topLeft = Offset(0f, size.height - barH), size = Size(size.width, barH))
                 }
 
                 else -> {
-                    // Subtle tint rim & beat energy frame
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.Transparent, c1.copy(alpha = 0.28f)),
-                            center = Offset(cx, cy),
-                            radius = minDim * 0.65f,
+                    // Animated light sweep + color rim so mood/texture/grain/shake tiles visibly demonstrate the shader
+                    val sweepX = (t * 1.6f - 0.3f) * size.width
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, c1.copy(alpha = 0.42f), Color.White.copy(alpha = 0.35f), Color.Transparent),
+                            startX = sweepX - minDim * 0.25f,
+                            endX = sweepX + minDim * 0.25f,
                         ),
+                        start = Offset(sweepX, 0f),
+                        end = Offset(sweepX - minDim * 0.18f, size.height),
+                        strokeWidth = minDim * 0.28f,
                     )
+                    if (fxType == EffectType.GRAIN) {
+                        val step = (t * 12f).toInt()
+                        for (g in 0 until 8) {
+                            val gx = ((g * 37 + step * 19) % 90 + 5) / 100f * size.width
+                            val gy = ((g * 53 + step * 31) % 90 + 5) / 100f * size.height
+                            drawCircle(Color.White.copy(alpha = 0.36f), radius = 1.6f, center = Offset(gx, gy))
+                        }
+                    }
                 }
             }
         }

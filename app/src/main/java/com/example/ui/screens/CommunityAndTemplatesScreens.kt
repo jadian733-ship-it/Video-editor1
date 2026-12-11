@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,16 +71,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.model.AspectRatioPreset
 import com.example.core.model.EffectNode
@@ -458,30 +470,39 @@ fun CommunityScreen(
     var composerRemixCode by remember { mutableStateOf("") }
     var showRemixInput by remember { mutableStateOf(false) }
 
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    var composerFocused by remember { mutableStateOf(false) }
+    val compactTopChrome = isImeVisible || composerFocused
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0D11)),
+            .background(Color(0xFF0B0D11))
+            .imePadding(),
     ) {
         // Top Segmented Switcher: Discord Channels | Creators & Collab | Cloud Feed
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                Triple("Discord", "Discord Servers", Icons.Rounded.Forum),
-                Triple("Creators", "Creators & Collab", Icons.Rounded.Groups),
-                Triple("Cloud", "Cloud Feed", Icons.Rounded.CloudUpload),
-            ).forEach { (id, label, icon) ->
-                FilterChip(
-                    selected = hubMode == id,
-                    onClick = { hubMode = id },
-                    leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(label) },
-                    modifier = Modifier.testTag("community_mode_$id"),
-                )
+        if (!compactTopChrome) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    Triple("Discord", "Discord", Icons.Rounded.Forum),
+                    Triple("Creators", "Creators", Icons.Rounded.Groups),
+                    Triple("Cloud", "Cloud Feed", Icons.Rounded.CloudUpload),
+                ).forEach { (id, label, icon) ->
+                    FilterChip(
+                        selected = hubMode == id,
+                        onClick = { hubMode = id },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("community_mode_$id"),
+                    )
+                }
             }
         }
 
@@ -492,39 +513,49 @@ fun CommunityScreen(
                         it.channelId == (activeChannel?.id ?: selectedChannelId)
                     }
                 }
+                val listState = rememberLazyListState()
+                val scope = rememberCoroutineScope()
+
+                LaunchedEffect(channelMessages.size, activeChannel?.id, compactTopChrome) {
+                    if (channelMessages.isNotEmpty()) {
+                        listState.animateScrollToItem(channelMessages.lastIndex)
+                    }
+                }
 
                 val context = LocalContext.current
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Featured Official Community Discord Invite: Velvet & Midnight
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF1D113A), Color(0xFF0E1A2F), Color(0xFF083A4E)),
-                                ),
-                            )
-                            .border(1.dp, Color(0xFFA78BFA).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                            .padding(14.dp),
-                    ) {
+                    if (!compactTopChrome) {
+                        // Compact Velvet & Midnight Discord invite bar so messages remain front and center
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 3.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF1D113A), Color(0xFF0E1A2F), Color(0xFF083A4E)),
+                                    ),
+                                )
+                                .border(1.dp, Color(0xFFA78BFA).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = "Velvet & Midnight Discord",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Video tutorials, fun hangout & meet editing friends",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "Tutorials, hangouts & editing friends",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFD1D5DF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Button(
@@ -537,100 +568,106 @@ fun CommunityScreen(
                                         onStatusToast("Discord link: ${com.example.data.local.KAIRO_VELVET_MIDNIGHT_DISCORD_URL}")
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFF00E5FF),
                                     contentColor = Color(0xFF061018),
                                 ),
-                                modifier = Modifier.testTag("join_velvet_midnight_discord_button"),
+                                modifier = Modifier.height(32.dp).testTag("join_velvet_midnight_discord_button"),
                             ) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Join Server", fontWeight = FontWeight.Bold)
+                                Text("Join", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                    }
 
-                    // Server Rail + Channels Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        discordServers.forEach { srv ->
-                            val selected = srv.id == activeServer?.id
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) Color(0xFF00E5FF).copy(alpha = 0.16f) else Color(0xFF141820),
-                                border = BorderStroke(1.dp, if (selected) Color(0xFF00E5FF) else Color(0xFF232A38)),
-                                modifier = Modifier
-                                    .clickable {
-                                        selectedServerId = srv.id
-                                        selectedChannelId = srv.channels.firstOrNull()?.id ?: selectedChannelId
-                                    }
-                                    .testTag("discord_server_${srv.id}"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        // Compact Server + Channel Strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            discordServers.forEach { srv ->
+                                val selected = srv.id == activeServer?.id
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) Color(0xFF00E5FF).copy(alpha = 0.16f) else Color(0xFF141820),
+                                    border = BorderStroke(1.dp, if (selected) Color(0xFF00E5FF) else Color(0xFF232A38)),
+                                    modifier = Modifier
+                                        .clickable {
+                                            selectedServerId = srv.id
+                                            selectedChannelId = srv.channels.firstOrNull()?.id ?: selectedChannelId
+                                        }
+                                        .testTag("discord_server_${srv.id}"),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) Color(0xFF00E5FF) else Color(0xFF232A38)),
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Text(
                                             srv.badge,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (selected) Color(0xFF061018) else Color.White,
+                                            color = if (selected) Color(0xFF00E5FF) else Color(0xFF9AA3B5),
                                         )
-                                    }
-                                    Column {
-                                        Text(srv.name, style = MaterialTheme.typography.labelLarge, color = Color.White)
-                                        Text(srv.memberCountLabel, style = MaterialTheme.typography.labelSmall, color = Color(0xFF9AA3B5))
+                                        Text(srv.name, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Channel Chips Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        activeServer?.channels.orEmpty().forEach { ch ->
-                            FilterChip(
-                                selected = ch.id == activeChannel?.id,
-                                onClick = { selectedChannelId = ch.id },
-                                label = { Text("#${ch.name}") },
-                                modifier = Modifier.testTag("discord_channel_${ch.id}"),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            activeServer?.channels.orEmpty().forEach { ch ->
+                                FilterChip(
+                                    selected = ch.id == activeChannel?.id,
+                                    onClick = { selectedChannelId = ch.id },
+                                    label = { Text("#${ch.name}", fontSize = 12.sp) },
+                                    modifier = Modifier.height(30.dp).testTag("discord_channel_${ch.id}"),
+                                )
+                            }
+                        }
+                    } else {
+                        // Ultra-compact single line channel context when keyboard is open
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF12151C))
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${activeServer?.name ?: "Discord"} • #${activeChannel?.name ?: "chat"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF00E5FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${channelMessages.size} msg(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF9AA3B5),
                             )
                         }
                     }
 
-                    activeChannel?.let { ch ->
-                        Text(
-                            "#${ch.name} — ${ch.topic}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF9AA3B5),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    }
-
-                    // Messages Feed
+                    // Messages Feed (auto-scrolls to newest so replies & system messages stay visible above keyboard)
                     LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (channelMessages.isEmpty()) {
                             item {
@@ -648,8 +685,8 @@ fun CommunityScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(11.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -709,14 +746,16 @@ fun CommunityScreen(
                         }
                     }
 
-                    // Bottom Chat Composer
+                    // Bottom Chat Composer pinned cleanly above keyboard & bottom navigation bar
                     Surface(
                         color = Color(0xFF141820),
                         border = BorderStroke(1.dp, Color(0xFF232A38)),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (showRemixInput) {
@@ -725,7 +764,16 @@ fun CommunityScreen(
                                     onValueChange = { composerRemixCode = it },
                                     label = { Text("Attach KAIRO-RMX:... remix code (optional)") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = Color(0xFF00E5FF),
+                                        unfocusedBorderColor = Color(0xFF2B3445),
+                                        cursorColor = Color(0xFF00E5FF),
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { composerFocused = it.isFocused },
                                 )
                             }
                             Row(
@@ -738,9 +786,25 @@ fun CommunityScreen(
                                 OutlinedTextField(
                                     value = composerText,
                                     onValueChange = { composerText = it },
-                                    placeholder = { Text("Message #${activeChannel?.name ?: "channel"}") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f).testTag("discord_composer_input"),
+                                    placeholder = { Text("Message #${activeChannel?.name ?: "channel"}", color = Color(0xFF8C95A8)) },
+                                    singleLine = false,
+                                    maxLines = 3,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = Color(0xFF00E5FF),
+                                        unfocusedBorderColor = Color(0xFF2B3445),
+                                        cursorColor = Color(0xFF00E5FF),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { focusState ->
+                                            composerFocused = focusState.isFocused
+                                            if (focusState.isFocused && channelMessages.isNotEmpty()) {
+                                                scope.launch { listState.animateScrollToItem(channelMessages.lastIndex) }
+                                            }
+                                        }
+                                        .testTag("discord_composer_input"),
                                 )
                                 IconButton(
                                     onClick = {
@@ -754,6 +818,7 @@ fun CommunityScreen(
                                         }
                                     },
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .background(Color(0xFF00E5FF))
                                         .testTag("discord_send_button"),

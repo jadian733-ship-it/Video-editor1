@@ -65,6 +65,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -306,7 +307,6 @@ fun KairoAppShell(
         val kairoColors = LocalKairoColors.current
 
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (!useNavRail && isTopHubRoute) {
@@ -1047,6 +1047,23 @@ fun KairoAppShell(
                 }
             }
         }
+
+        // Top-anchored system status banner so messages are never obscured by keyboard or bottom phone exit/nav bar
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 54.dp, start = 12.dp, end = 12.dp),
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = Color(0xFF161B26),
+                contentColor = Color.White,
+                actionColor = Color(0xFF00E5FF),
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
     }
 
     if (showTutorialSheet) {
@@ -1308,6 +1325,23 @@ private fun KairoQuickNavSheet(
                     }
                 }
             }
+        }
+
+        // Top-anchored system status banner so messages are never obscured by keyboard or bottom phone exit/nav bar
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 54.dp, start = 12.dp, end = 12.dp),
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = Color(0xFF161B26),
+                contentColor = Color.White,
+                actionColor = Color(0xFF00E5FF),
+                shape = RoundedCornerShape(14.dp),
+            )
         }
     }
 }
